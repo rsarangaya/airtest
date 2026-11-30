@@ -18,12 +18,15 @@ const setStatus = (t, p) => { $('status').textContent = t; if (p !== undefined) 
 
 async function boot() {
   // ------------------------------------------------------------------ renderer (WebGPU, falls back to WebGL2 automatically)
-  const canvas = $('view');
+  // A canvas can only ever hold one context type, so every attempt gets a fresh canvas.
+  const freshCanvas = () => { const old = $('view'), c = document.createElement('canvas'); c.id = 'view'; old.replaceWith(c); return c; };
   // always ask for the discrete / high-performance GPU (WebGPU adapter and WebGL2 context)
-  const mk = (forceWebGL) => new THREE.WebGPURenderer({ canvas, antialias: true, forceWebGL, powerPreference: 'high-performance' });
+  const mk = (forceWebGL) => new THREE.WebGPURenderer({ canvas: freshCanvas(), antialias: true, forceWebGL, powerPreference: 'high-performance' });
+  const tryInit = (r, ms) => Promise.race([r.init(), new Promise((_, rej) => setTimeout(() => rej(new Error('renderer init timed out')), ms))]);
   let renderer = mk(params.has('gl'));
-  try { await renderer.init(); }
-  catch (e) { console.warn('WebGPU init failed, falling back to WebGL2', e); renderer = mk(true); await renderer.init(); }
+  try { await tryInit(renderer, 8000); }
+  catch (e) { console.warn('WebGPU init failed, falling back to WebGL2', e); setStatus('WebGPU unavailable, switching to WebGL2…'); renderer = mk(true); await tryInit(renderer, 15000); }
+  const canvas = renderer.domElement;
   const isGPU = !!(renderer.backend && renderer.backend.isWebGPUBackend);
   $('backend').textContent = isGPU ? 'WEBGPU' : 'WEBGL2 FALLBACK';
   const pr = Math.min(window.devicePixelRatio || 1, parseFloat(params.get('pr') || '1.75'));
@@ -347,4 +350,7 @@ function makeSmoke(scene) {
   };
 }
 
-boot().catch((e) => { console.error(e); setStatus('Error: ' + (e && e.message ? e.message : e), 0); });
+const fail = (e) => { console.error(e); setStatus('Error: ' + (e && e.message ? e.message : e) + ' — try adding ?gl to the URL', 0); };
+addEventListener('error', (ev) => fail(ev.error || ev.message));
+addEventListener('unhandledrejection', (ev) => fail(ev.reason));
+boot().catch(fail);
