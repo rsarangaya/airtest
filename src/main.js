@@ -350,7 +350,7 @@ function makeSmoke(scene) {
   };
 }
 
-const fail = (e) => { console.error(e); setStatus('Error: ' + (e && e.message ? e.message : e) + ' — try adding ?gl to the URL', 0); };
+const fail = (e) => { console.error(e); $('overlay').style.display = 'flex'; const g = $('go'); if (g) { g.disabled = true; g.textContent = 'Failed to start'; } setStatus('Error: ' + (e && e.message ? e.message : e) + ' — try adding ?gl to the URL', 0); };
 addEventListener('error', (ev) => fail(ev.error || ev.message));
 addEventListener('unhandledrejection', (ev) => fail(ev.reason));
 boot().catch(fail);
