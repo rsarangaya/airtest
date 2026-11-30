@@ -1,7 +1,7 @@
 # Romeo's Super Flyer WOWZAH 35
 
 Browser flight prototype: walk out of a hangar, board a light plane, take off, fly ~12 km and land at the next airfield.
-Three.js `WebGPURenderer` (WebGPU in Chrome, automatic WebGL2 fallback), no build step, no image/audio assets.
+Three.js `WebGPURenderer` (WebGL2 by default, WebGPU opt-in via `?gpu`), no build step, no image/audio assets.
 
 **Play:** https://rsarangaya.github.io/airtest/
 
@@ -10,7 +10,7 @@ Any static server (ES modules + a web worker need http, not file://):
 ```bash
 python3 -m http.server 8000   # then open http://localhost:8000
 ```
-Add `?gl` to force WebGL2, `?pr=1` to cap pixel ratio. The high-performance GPU is requested automatically.
+WebGL2 is the default (still on the high-performance GPU); add `?gpu` to try WebGPU, `?pr=1` to cap pixel ratio. The high-performance GPU is requested automatically.
 
 ## Controls
 On foot: WASD move · Shift run · mouse look · F board/exit.

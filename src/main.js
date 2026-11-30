@@ -23,7 +23,7 @@ async function boot() {
   // always ask for the discrete / high-performance GPU (WebGPU adapter and WebGL2 context)
   const mk = (forceWebGL) => new THREE.WebGPURenderer({ canvas: freshCanvas(), antialias: true, forceWebGL, powerPreference: 'high-performance' });
   const tryInit = (r, ms) => Promise.race([r.init(), new Promise((_, rej) => setTimeout(() => rej(new Error('renderer init timed out')), ms))]);
-  let renderer = mk(params.has('gl'));
+  let renderer = mk(!params.has('gpu')); // WebGL2 by default (WebGPU black-screened on some setups); add ?gpu to try WebGPU
   try { await tryInit(renderer, 8000); }
   catch (e) { console.warn('WebGPU init failed, falling back to WebGL2', e); setStatus('WebGPU unavailable, switching to WebGL2…'); renderer = mk(true); await tryInit(renderer, 15000); }
   const canvas = renderer.domElement;
