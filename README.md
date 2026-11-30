@@ -1,4 +1,4 @@
-# Airtest
+# Romeo's Super Flyer WOWZAH 35
 
 Browser flight prototype: walk out of a hangar, board a light plane, take off, fly ~12 km and land at the next airfield.
 Three.js `WebGPURenderer` (WebGPU in Chrome, automatic WebGL2 fallback), no build step, no image/audio assets.

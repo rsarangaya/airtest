@@ -66,10 +66,11 @@ export function heightRaw(x, z, minWave = 20) {
   h -= 420 * (1 - smooth(SEA_X[0], SEA_X[1], x));         // western sea
   h -= 380 * smooth(-12000, -16000, z);                   // northern sea
   const dA = Math.hypot(x - A.x, z - A.z), dB = Math.hypot(x - B.x, z - B.z);
-  const clear = smooth(2500, 6000, dA) * smooth(2500, 6000, dB);
-  const mm = smooth(-0.1, 0.3, fbm(x + 31000, z - 17000, 11000, minWave, 3) + 0.1);
+  let clear = smooth(2200, 5500, dA) * smooth(2200, 5500, dB);
+  for (const c of CITIES) clear *= smooth(c.r + 600, c.r + 2200, Math.hypot(x - c.x, z - c.z));
+  const mm = smooth(-0.25, 0.12, fbm(x + 31000, z - 17000, 11000, minWave, 3) + 0.1);
   const r = ridged(x, z, 3600, minWave, 5);
-  h += mm * clear * 1700 * r * r;
+  h += mm * clear * 3000 * Math.pow(r, 1.7);
   h += (14 + 26 * clear) * fbm(x, z, 900, minWave, 4) * 2;
   if (minWave <= 30) h += 2.2 * vnoise(x / 24, z / 24);
   return h;
@@ -241,8 +242,8 @@ export function generateBuildings() {
       const sub = 2;
       for (let sj = 0; sj < sub; sj++) for (let si = 0; si < sub; si++) {
         if (rnd() < 0.1) continue;
-        const w = 20 + rnd() * 10, dd = 20 + rnd() * 10;
-        const x = c.x + bx + (si - 0.5) * 29 + (rnd() - 0.5) * 3, z = c.z + bz + (sj - 0.5) * 29 + (rnd() - 0.5) * 3;
+        const w = 16 + rnd() * 10, dd = 16 + rnd() * 10;
+        const x = c.x + bx + (si - 0.5) * 28 + (rnd() - 0.5) * 2, z = c.z + bz + (sj - 0.5) * 28 + (rnd() - 0.5) * 2;
         let h = 9 + rnd() * 14 + centre * rnd() * 95;
         if (rnd() < 0.06 * (0.3 + centre)) h += 40 + rnd() * 50;
         out.push({ x, z, w, d: dd, h, y: c.alt, city: ci });
