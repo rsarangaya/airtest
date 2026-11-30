@@ -3,6 +3,8 @@
 Browser flight prototype: walk out of a hangar, board a light plane, take off, fly ~12 km and land at the next airfield.
 Three.js `WebGPURenderer` (WebGPU in Chrome, automatic WebGL2 fallback), no build step, no image/audio assets.
 
+**Play:** https://rsarangaya.github.io/airtest/
+
 ## Run
 Any static server (ES modules + a web worker need http, not file://):
 ```bash
