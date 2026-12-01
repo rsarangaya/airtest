@@ -11,7 +11,6 @@ import { Input } from './input.js';
 import { Hud } from './hud.js';
 import { Sound } from './audio.js';
 import { FX } from './fx.js';
-import { Towers } from './towers.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = W.clamp, TAU = Math.PI * 2, WORLD_UP = new THREE.Vector3(0, 1, 0);
@@ -56,10 +55,10 @@ async function boot() {
   const terrain = new Terrain(scene), water = new Water(scene), sky = new Sky(scene, camera);
   const forest = new Forest(scene), cities = new Cities(scene), airfields = new Airfields(scene);
   const A = W.AIRFIELDS[0], B = W.AIRFIELDS[1];
-  const fx = new FX(scene, camera, W.height), towers = new Towers(scene, fx);
+  const fx = new FX(scene, camera, W.height);
   const physWorld = {
     height: W.height, normalAt: W.normalAt, surfaceAt: W.surfaceAt,
-    collide: (x, yb, z, r, yt) => airfields.collide(x, yb, z, r) || towers.collide(x, yb, z, r, yt) || cities.collide(x, yb, z, r, yt),
+    collide: (x, yb, z, r, yt) => airfields.collide(x, yb, z, r) || cities.collide(x, yb, z, r, yt),
   };
   const hud = new Hud(); const input = new Input(canvas); const sound = new Sound();
   const plane = new Plane(); scene.add(plane.root);
@@ -83,7 +82,7 @@ async function boot() {
     S.foot.pos.set(-110, A.alt, 395 + 7.8); S.foot.face = Math.PI; S.foot.camYaw = Math.PI * 0.62; S.foot.camPitch = 0.2; S.foot.speed = 0;
     hud.setMessage(''); hud.showFlight(false); resetWorld(); setMode('foot');
   }
-  function resetWorld() { fx.clear(); towers.reset(); plane.root.visible = true; S.boom = 0; }
+  function resetWorld() { fx.clear(); plane.root.visible = true; S.boom = 0; }
   function setMode(m) {
     S.mode = m; const flying = m === 'flight';
     player.group.visible = !flying; plane.setPilotVisible(flying && !S.cockpit); hud.showFlight(flying);
@@ -151,7 +150,7 @@ async function boot() {
     if (S.mode === 'foot') updateFoot(dt); else updateFlight(dt);
 
     // smoke particles for crashes
-    fx.update(dt); towers.update(dt); S.boom = Math.max(0, (S.boom || 0) - dt * 0.6);
+    fx.update(dt); S.boom = Math.max(0, (S.boom || 0) - dt * 0.6);
     // aircraft visuals (always, so it sits correctly while we walk around)
     plane.update(dt, flight, S.cockpit && S.mode === 'flight');
     airfields.updaters.forEach((u) => u(S.t));
@@ -268,9 +267,7 @@ async function boot() {
     hud.setMessage(`CRASHED<small>${flight.crashed} — respawning (or press Backspace)</small>`, 'bad');
     el_msg_html();
     plane.root.visible = false;
-    const hit = towers.takeHit();
-    fx.explode(flight.pos, hit ? 2.4 : 1.7);
-    if (hit) towers.blast(hit, 50);
+    fx.explode(flight.pos, 1.7);
     S.boom = 1; sound.thump(9);
   }
   function el_msg_html() { $('msg').innerHTML = `CRASHED<small>${flight.crashed} — respawning, or press Backspace</small>`; }

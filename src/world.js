@@ -109,11 +109,6 @@ for (const c of CITIES) {
   circles.push({ cx: c.x, cz: c.z, r: c.r, alt: c.alt, m: 260, R2: Math.pow(c.r + 260, 2) });
 }
 
-// Twin skyscrapers east of Skyhaven (flat plaza so they stand level)
-export const TOWERS = { x: 700, z: -250, r: 85 };
-TOWERS.alt = Math.max(30, heightRaw(TOWERS.x, TOWERS.z, 200));
-circles.push({ cx: TOWERS.x, cz: TOWERS.z, r: TOWERS.r, alt: TOWERS.alt, m: 160, R2: Math.pow(TOWERS.r + 160, 2) });
-
 const S = { air: 0, city: 0 }; // side-channel from sampleHeight
 export function sampleHeight(x, z, minWave = 20) {
   let h = heightRaw(x, z, minWave), air = 0, city = 0;

@@ -99,7 +99,6 @@ export class Hud {
       g.fillStyle = dest ? '#53e0ff' : '#ffffff'; g.beginPath(); g.arc(a.x - px, a.z - pz, (dest ? 7 : 5) / k, 0, 6.283); g.fill();
       g.font = `${11 / k}px sans-serif`; g.fillStyle = '#fff'; g.textAlign = 'left'; g.fillText(a.name, a.x - px + 9 / k, a.z - pz + 4 / k);
     }
-    g.fillStyle = '#ff8a3a'; g.fillRect(W.TOWERS.x - px - 5 / k, W.TOWERS.z - pz - 5 / k, 10 / k, 10 / k);
     for (const ci of W.CITIES) { g.fillStyle = 'rgba(255,255,255,0.75)'; g.font = `${10 / k}px sans-serif`; g.textAlign = 'center'; g.fillText(ci.name, ci.x - px, ci.z - pz - ci.r * 0.5 - 6 / k); }
     g.restore();
     // ring + player arrow + north tick

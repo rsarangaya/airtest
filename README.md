@@ -21,6 +21,6 @@ Flying: W/S pitch · A/D roll (steer on ground) · Q/E rudder · Shift/Ctrl (or 
 - `src/terrain.js` + `terrain-worker.js` – 7-ring geometry clipmap streamed from a worker (world "zooms out" as you climb)
 - `src/flight.js` – 6-DOF flight model: aero coefficients, stall, prop thrust, spring/damper gear, ground friction
 - `src/plane.js`, `character.js`, `airfield.js`, `scenery.js`, `sky.js` – procedural models and scenery
-- `src/fx.js` (pooled instanced explosion) and `src/towers.js` (twin destructible skyscrapers east of Skyhaven)
+- `src/fx.js` – pooled, instanced crash explosion
 - `src/hud.js` – instruments, attitude indicator, altitude-scaled minimap
 - `vendor/three` – three.js r187 (MIT)
