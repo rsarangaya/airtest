@@ -5,9 +5,9 @@ import { windowTile, roadTile } from './textures.js';
 
 // ---------------------------------------------------------------- forest (streamed around the player)
 function treeGeometry() {
-  const trunk = new THREE.CylinderGeometry(0.25, 0.4, 3, 5); trunk.translate(0, 1.5, 0);
-  const c1 = new THREE.ConeGeometry(2.6, 6, 7); c1.translate(0, 5.5, 0);
-  const c2 = new THREE.ConeGeometry(1.9, 5, 7); c2.translate(0, 9, 0);
+  const trunk = new THREE.CylinderGeometry(0.25, 0.4, 3, 4, 1, true); trunk.translate(0, 1.5, 0);
+  const c1 = new THREE.ConeGeometry(2.6, 6, 6, 1, true); c1.translate(0, 5.5, 0);
+  const c2 = new THREE.ConeGeometry(1.9, 5, 6, 1, true); c2.translate(0, 9, 0);
   const paint = (g, r, gg, b) => { const a = new Float32Array(g.attributes.position.count * 3); for (let i = 0; i < a.length; i += 3) { a[i] = r; a[i + 1] = gg; a[i + 2] = b; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
   const lin = (v) => Math.pow(v, 2.2);
   return mergeGeometries([paint(trunk, lin(0.30), lin(0.20), lin(0.12)), paint(c1, lin(0.55), lin(0.80), lin(0.45)), paint(c2, lin(0.60), lin(0.86), lin(0.50))]);
@@ -18,7 +18,7 @@ export class Forest {
     this.max = max;
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
     this.mesh = new THREE.InstancedMesh(treeGeometry(), mat, max);
-    this.mesh.frustumCulled = false; this.mesh.castShadow = true; this.mesh.count = 0;
+    this.mesh.frustumCulled = false; this.mesh.count = 0; // no tree shadows: halves the vertex work of the shadow pass
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.setColorAt(0, new THREE.Color(1, 1, 1));
     scene.add(this.mesh);
