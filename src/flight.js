@@ -15,7 +15,7 @@ export const SPEC = {
   Clp: -0.47, Clb: -0.089, Clda: 0.178,
   Cnb: 0.075, Cnr: -0.25, Cndr: 0.12, Cnda: 0.03, CYb: 0.31,
   maxElev: 0.44, maxAil: 0.30, maxRud: 0.42,
-  thrustStatic: 3000, power: 115000,
+  thrustStatic: 5200, power: 240000,
   wheels: [ // contact points (bottom of tyre), spring k, damping c
     { name: 'nose', p: new Vector3(0, -1.4, -1.95), k: 55000, c: 5500, steer: true },
     { name: 'left', p: new Vector3(-1.1, -1.4, 0.25), k: 85000, c: 8000, brake: true },

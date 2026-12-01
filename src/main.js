@@ -120,7 +120,7 @@ async function boot() {
   let last = performance.now(), fpsAcc = 0, fpsN = 0;
 
   function frame(now) {
-    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    const dt = Math.min(0.1, (now - last) / 1000); last = now;
     if (!S.paused) update(dt);
     render(dt);
     input.endFrame();
@@ -184,7 +184,7 @@ async function boot() {
     hud.setPrompt(canEnter ? 'Press F to board' : '');
     if (canEnter && input.hit('KeyF')) {
       S.mode = 'flight'; setMode('flight'); S.cam.init = false; hud.setPrompt('');
-      hud.toast('Throttle: Shift/Ctrl · Release brakes · Roll down the runway and pull back gently at ~55 kt', 5200);
+      hud.toast('Throttle: Shift/Ctrl · Release brakes · Roll down the runway and pull back gently at ~50 kt', 5200);
     }
     // foot camera
     const target3 = _v.set(F.pos.x, F.pos.y + 1.45, F.pos.z);
