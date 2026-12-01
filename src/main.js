@@ -294,8 +294,7 @@ async function boot() {
       const back = C.fwd.clone().multiplyScalar(-Math.cos(yaw) * Math.cos(pit)).addScaledVector(right, -Math.sin(yaw) * Math.cos(pit)).addScaledVector(up, Math.sin(pit) * 0.9);
       const desired = f.pos.clone().addScaledVector(back, dist).addScaledVector(up, h * Math.cos(pit));
       const gh = W.height(desired.x, desired.z) + 1.8; if (desired.y < gh) desired.y = gh;
-      const kp = 1 - Math.exp(-dt * 9);
-      C.pos.lerp(desired, kp);
+      C.pos.copy(desired); // rigid follow: only the camera's orientation lags, never its distance to the plane
       camera.position.copy(C.pos); camera.up.copy(up);
       const look = f.pos.clone().addScaledVector(C.fwd, 9).addScaledVector(up, 0.8);
       camera.lookAt(look);
