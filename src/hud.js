@@ -54,7 +54,7 @@ export class Hud {
     e.thr.style.height = Math.round(f.throttle * 100) + '%';
     e.flaps.textContent = ['UP', '10°', '20°', '30°'][Math.round(ctx.flapsSet * 3)];
     e.g.textContent = f.gLoad.toFixed(1) + ' G';
-    e.assist.textContent = ctx.assist ? 'ASSIST ON' : 'ASSIST OFF'; e.assist.className = ctx.assist ? 'on' : '';
+    e.assist.textContent = ['ASSIST OFF', 'ASSIST: LEVEL', 'ASSIST: FULL'][ctx.assist | 0]; e.assist.className = ctx.assist ? 'on' : '';
     e.stall.style.opacity = f.stallWarn && !f.crashed ? 1 : 0;
     e.gear.textContent = f.onGround ? 'ON GROUND' : 'AIRBORNE';
     if (ctx.dest) {

@@ -13,8 +13,8 @@ python3 -m http.server 8000   # then open http://localhost:8000
 WebGL2 is the default (still on the high-performance GPU); add `?gpu` to try WebGPU, `?pr=1` to cap pixel ratio. The high-performance GPU is requested automatically.
 
 ## Controls
-On foot: WASD move · Shift run · mouse look · F board/exit.
-Flying: W/S pitch · A/D roll (steer on ground) · Q/E rudder · Shift/Ctrl (or R/C) throttle · Space brakes · G flaps · T stability assist · V cockpit view · M mute · Backspace respawn · 1/2/3 teleport (runway A / runway B / approach to B) · H pause.
+Everything is rebindable: **Options → Controls** (two keys per action, saved in your browser). Defaults:
+on foot WASD · Shift run · F board/exit. Flying: W/S pitch · A/D roll · Q/E rudder · Shift/Ctrl throttle · Space brakes · G flaps · T assist (off / wings-level / full) · V cockpit · M mute · Backspace respawn. Esc or H opens the pause menu (save/load, options).
 
 ## Layout
 - `src/world.js` – noise, terrain height, airfields/cities, colours (pure math, shared with the worker)
@@ -22,5 +22,6 @@ Flying: W/S pitch · A/D roll (steer on ground) · Q/E rudder · Shift/Ctrl (or 
 - `src/flight.js` – 6-DOF flight model: aero coefficients, stall, prop thrust, spring/damper gear, ground friction
 - `src/plane.js`, `character.js`, `airfield.js`, `scenery.js`, `sky.js` – procedural models and scenery
 - `src/fx.js` – pooled, instanced crash explosion
+- `src/menu.js` + `settings.js` – start/pause menu, options with key rebinding, save slots (localStorage)
 - `src/hud.js` – instruments, attitude indicator, altitude-scaled minimap
 - `vendor/three` – three.js r187 (MIT)

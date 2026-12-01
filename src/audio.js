@@ -5,7 +5,7 @@ export class Sound {
     if (this.ctx) { this.ctx.resume(); return; }
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
     const c = this.ctx = new AC();
-    this.master = c.createGain(); this.master.gain.value = 0.6; this.master.connect(c.destination);
+    this.master = c.createGain(); this.master.gain.value = this.vol ?? 0.6; this.master.connect(c.destination);
     const noiseBuf = c.createBuffer(1, c.sampleRate * 2, c.sampleRate), d = noiseBuf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     const noise = (type, f, q = 0.7) => { const s = c.createBufferSource(); s.buffer = noiseBuf; s.loop = true; const fl = c.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q; const g = c.createGain(); g.gain.value = 0; s.connect(fl); fl.connect(g); g.connect(this.master); s.start(); return { g, fl }; };
@@ -22,7 +22,8 @@ export class Sound {
     if (!this.ctx) return; const c = this.ctx, s = c.createBufferSource(); s.buffer = this.noiseBuf; const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 220; const g = c.createGain();
     g.gain.setValueAtTime(Math.min(1, 0.2 + v * 0.25), c.currentTime); g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + 0.45); s.connect(f); f.connect(g); g.connect(this.master); s.start(); s.stop(c.currentTime + 0.5);
   }
-  setMuted(m) { this.muted = m; if (this.master) this.master.gain.value = m ? 0 : 0.6; }
+  setVolume(v) { this.vol = v; if (this.master && !this.muted) this.master.gain.value = v; }
+  setMuted(m) { this.muted = m; if (this.master) this.master.gain.value = m ? 0 : (this.vol ?? 0.6); }
   update({ inPlane, rpm, throttle, airspeed, onGround, groundSpeed, stallWarn, crashed, dist }) {
     if (!this.ctx) return; const c = this.ctx, t = c.currentTime, k = 0.06;
     const att = inPlane ? 1 : Math.max(0, 1 - dist / 220);

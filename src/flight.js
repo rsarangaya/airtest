@@ -10,11 +10,11 @@ const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t
 export const SPEC = {
   mass: 1100, S: 16.2, b: 11.0, c: 1.49,
   Ixx: 1825, Iyy: 2667, Izz: 1285, // pitch(x), yaw(y), roll(z) inertias
-  CL0: 0.31, CLa: 4.6, aStall: 0.35, CD0: 0.031, K: 0.057,
-  Cm0: 0.0, Cma: -0.89, Cmq: -12.4, Cmde: 1.28,
+  CL0: 0.31, CLa: 4.6, aStall: 0.42, CD0: 0.031, K: 0.057,
+  Cm0: 0.0, Cma: -0.89, Cmq: -18, Cmde: 0.95,
   Clp: -0.47, Clb: -0.089, Clda: 0.178,
   Cnb: 0.075, Cnr: -0.25, Cndr: 0.12, Cnda: 0.03, CYb: 0.31,
-  maxElev: 0.44, maxAil: 0.30, maxRud: 0.42,
+  maxElev: 0.40, maxAil: 0.30, maxRud: 0.42,
   thrustStatic: 5200, power: 240000,
   wheels: [ // contact points (bottom of tyre), spring k, damping c
     { name: 'nose', p: new Vector3(0, -1.4, -1.95), k: 55000, c: 5500, steer: true },
@@ -67,6 +67,9 @@ export class Flight {
     this.agl = this.pos.y - this.world.height(this.pos.x, this.pos.z);
   }
 
+  /** Restore a saved state (position, orientation, velocity). */
+  restore(pos, quat, vel) { this.reset(pos, 0); this.quat.copy(quat); this.vel.copy(vel); this._derive(); }
+
   forward(out = new Vector3()) { return out.set(0, 0, -1).applyQuaternion(this.quat); }
 
   step(dt, input) {
@@ -92,17 +95,19 @@ export class Flight {
 
     // ---- pilot input + assist
     let pitchCmd = input.pitch, rollCmd = input.roll, yawCmd = input.yaw;
-    const airborne = !this.onGround && V > 26;
-    if (input.assist && airborne) {
-      // soft bank limit (~60 deg) while assisted
-      if (rollCmd * this.bank > 0) rollCmd *= 1 - smooth(0.85, 1.15, Math.abs(this.bank));
-      if (Math.abs(rollCmd) < 0.03) rollCmd += clamp(-this.bank * 1.5 + this.omega.z * 0.35, -1, 1);
-      if (Math.abs(pitchCmd) < 0.03 && Math.abs(this.bank) < 1.25) {
-        const bk = 1 / Math.max(Math.cos(this.bank), 0.3) - 1;      // extra lift needed in a bank
-        if (this.holdPitch === null) this.holdPitch = clamp(this.pitch - 0.2 * bk, -0.17, 0.30);
-        pitchCmd += clamp(2.2 * (this.holdPitch + 0.2 * bk - this.pitch) - 0.7 * this.omega.x, -1, 1);
+    // assist: 0 = off (full manual), 1 = wings-level only, 2 = full (level + pitch hold + soft stall limiter)
+    const ass = input.assist | 0, airborne = !this.onGround && V > 26;
+    if (ass > 0 && airborne) {
+      if (ass === 2 && rollCmd * this.bank > 0) rollCmd *= 1 - smooth(0.85, 1.15, Math.abs(this.bank));
+      if (Math.abs(rollCmd) < 0.03) rollCmd += clamp(-this.bank * (ass === 2 ? 1.5 : 0.9) + this.omega.z * 0.35, -1, 1);
+      if (ass === 2) {
+        if (Math.abs(pitchCmd) < 0.03 && Math.abs(this.bank) < 1.25) {
+          const bk = 1 / Math.max(Math.cos(this.bank), 0.3) - 1;      // extra lift needed in a bank
+          if (this.holdPitch === null) this.holdPitch = clamp(this.pitch - 0.2 * bk, -0.17, 0.30);
+          pitchCmd += clamp(2.2 * (this.holdPitch + 0.2 * bk - this.pitch) - 0.7 * this.omega.x, -1, 1);
+        } else this.holdPitch = null;
+        if (alpha > 0.30) pitchCmd -= (alpha - 0.30) * 4;
       } else this.holdPitch = null;
-      if (alpha > 0.22) pitchCmd -= (alpha - 0.22) * 4;
     } else this.holdPitch = null;
     pitchCmd = clamp(pitchCmd, -1, 1); rollCmd = clamp(rollCmd, -1, 1); yawCmd = clamp(yawCmd, -1, 1);
 
@@ -125,7 +130,7 @@ export class Flight {
     if (absA <= as) CLw = P.CLa * ap;
     else {
       const ex = absA - as, s = smooth(0, 0.14, ex);
-      const post = P.CLa * as * (1 - 0.48 * s);
+      const post = P.CLa * as * (1 - 0.26 * s);
       const plate = Math.sin(2 * absA) * 1.0;
       CLw = Math.sign(ap) * (post + (plate - post) * smooth(0.35, 0.9, ex));
     }

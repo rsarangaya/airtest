@@ -11,26 +11,31 @@ import { Input } from './input.js';
 import { Hud } from './hud.js';
 import { Sound } from './audio.js';
 import { FX } from './fx.js';
+import { store } from './settings.js';
+import { Menu } from './menu.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = W.clamp, TAU = Math.PI * 2, WORLD_UP = new THREE.Vector3(0, 1, 0);
 const params = new URLSearchParams(location.search);
-const setStatus = (t, p) => { $('status').textContent = t; if (p !== undefined) $('bar').firstElementChild.style.width = Math.round(p * 100) + '%'; };
+let menu = null;
+const setStatus = (t, p) => { if (menu) menu.setLoading(t, p || 0); else { const m = $('menu'); if (m) m.innerHTML = `<h1>Romeo's Super Flyer <span>WOWZAH 35</span></h1><p class="sub">${t}</p>`; } };
 
 async function boot() {
+  const cfg = store.load().settings;
   // ------------------------------------------------------------------ renderer (WebGPU, falls back to WebGL2 automatically)
   // A canvas can only ever hold one context type, so every attempt gets a fresh canvas.
   const freshCanvas = () => { const old = $('view'), c = document.createElement('canvas'); c.id = 'view'; old.replaceWith(c); return c; };
   // always ask for the discrete / high-performance GPU (WebGPU adapter and WebGL2 context)
   const mk = (forceWebGL) => new THREE.WebGPURenderer({ canvas: freshCanvas(), antialias: true, forceWebGL, powerPreference: 'high-performance' });
   const tryInit = (r, ms) => Promise.race([r.init(), new Promise((_, rej) => setTimeout(() => rej(new Error('renderer init timed out')), ms))]);
-  let renderer = mk(!params.has('gpu')); // WebGL2 by default (WebGPU black-screened on some setups); add ?gpu to try WebGPU
+  const wantGPU = params.has('gpu') || (cfg.renderer === 'webgpu' && !params.has('gl')); // WebGL2 by default; WebGPU is opt-in
+  let renderer = mk(!wantGPU);
   try { await tryInit(renderer, 8000); }
   catch (e) { console.warn('WebGPU init failed, falling back to WebGL2', e); setStatus('WebGPU unavailable, switching to WebGL2…'); renderer = mk(true); await tryInit(renderer, 15000); }
   const canvas = renderer.domElement;
   const isGPU = !!(renderer.backend && renderer.backend.isWebGPUBackend);
   $('backend').textContent = isGPU ? 'WEBGPU' : 'WEBGL2 FALLBACK';
-  const pr = Math.min(window.devicePixelRatio || 1, parseFloat(params.get('pr') || '1.75'));
+  const pr = Math.min(window.devicePixelRatio || 1, parseFloat(params.get('pr') || cfg.pixelRatio));
   renderer.setPixelRatio(pr);
   renderer.setSize(innerWidth, innerHeight, false);
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.85;
@@ -67,7 +72,7 @@ async function boot() {
 
   // ------------------------------------------------------------------ game state
   const S = {
-    mode: 'foot', cockpit: false, assist: true, flapsSet: 0, throttle: 0, started: false, paused: true, muted: false,
+    mode: 'foot', cockpit: false, assist: cfg.assist | 0, flapsSet: 0, throttle: 0, started: false, paused: true, muted: false,
     dest: B, airTime: 0, wasGround: true, landedMsg: false, crashT: 0, t: 0, stillT: 0,
     foot: { pos: new THREE.Vector3(), speed: 0, face: 0, camYaw: Math.PI / 2, camPitch: 0.25, dist: 4.4, vel: new THREE.Vector3() },
     look: { yaw: 0, pitch: 0, idle: 0 },
@@ -101,12 +106,48 @@ async function boot() {
   }
   respawn();
 
-  // ------------------------------------------------------------------ UI wiring
-  const goBtn = $('go');
-  function resume() { $('overlay').style.display = 'none'; S.started = true; S.paused = false; sound.start(); input.lock(); }
-  goBtn.addEventListener('click', resume);
-  document.addEventListener('pointerlockchange', () => { if (!input.locked && S.started) { S.paused = true; goBtn.textContent = 'Resume'; $('overlay').style.display = 'flex'; } });
+  // ------------------------------------------------------------------ settings, saves, menu
+  const ctl = { pitch: 0, roll: 0, yaw: 0 }; // keyboard axes are ramped so a tap is a nudge and a hold is a full pull
+  const stats = store.data.stats;
+  function applySettings() {
+    input.setBindings(cfg.keys);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, parseFloat(params.get('pr') || cfg.pixelRatio)));
+    renderer.setSize(innerWidth, innerHeight, false);
+    renderer.shadowMap.enabled = cfg.shadows; sun.castShadow = cfg.shadows;
+    forest.max = Math.floor(7000 * cfg.trees); forest.mesh.count = Math.min(forest.mesh.count, forest.max); forest.cx = NaN;
+    sound.setVolume(cfg.volume);
+  }
+  const nearestField = (p) => W.AIRFIELDS.reduce((b, a) => (Math.hypot(a.x - p.x, a.z - p.z) < Math.hypot(b.x - p.x, b.z - p.z) ? a : b));
+  function getSave() {
+    const near = nearestField(S.mode === 'flight' ? flight.pos : S.foot.pos);
+    const label = S.mode === 'foot' ? `On foot at ${near.name}` : flight.onGround ? `Parked at ${near.name}` : `Flying — ${Math.round(flight.pos.y * 3.281)} ft near ${near.name}`;
+    const f = flight;
+    return { t: Date.now(), label, mode: S.mode, throttle: S.throttle, flaps: S.flapsSet, dest: S.dest.id, plane: { pos: f.pos.toArray(), quat: f.quat.toArray(), vel: f.vel.toArray() }, foot: { x: S.foot.pos.x, z: S.foot.pos.z, face: S.foot.face, yaw: S.foot.camYaw } };
+  }
+  function applySave(s) {
+    if (!s) return;
+    const p = s.plane; flight.restore(new THREE.Vector3(...p.pos), new THREE.Quaternion(...p.quat), new THREE.Vector3(...p.vel));
+    S.throttle = s.throttle; flight.throttle = s.throttle; S.flapsSet = s.flaps; flight.flaps = s.flaps; S.dest = s.dest === 'A' ? A : B;
+    S.foot.pos.set(s.foot.x, W.height(s.foot.x, s.foot.z), s.foot.z); S.foot.face = s.foot.face; S.foot.camYaw = s.foot.yaw; S.foot.vel.set(0, 0, 0);
+    S.airTime = flight.onGround ? 0 : 10; S.wasGround = flight.onGround; S.landedMsg = false; S.crashT = 0; S.cam.init = false;
+    hud.setMessage(''); resetWorld(); setMode(s.mode);
+  }
+  function startPlaying() { menu.hide(); S.started = true; S.paused = false; document.body.classList.add('playing'); sound.start(); input.lock(); }
+  const persist = () => store.save();
+  menu = new Menu({
+    store, input, hooks: {
+      newGame: () => { respawn(); startPlaying(); },
+      load: (k) => { applySave(store.data.saves[k]); startPlaying(); },
+      save: (k) => { if (flight.crashed) return; store.data.saves[k] = getSave(); persist(); hud.toast('Game saved', 1400); },
+      resume: startPlaying,
+      quit: () => { persist(); S.started = false; S.paused = true; document.body.classList.remove('playing'); respawn(); menu.show('title'); },
+      apply: () => applySettings(),
+    },
+  });
+  addEventListener('beforeunload', persist);
+  document.addEventListener('pointerlockchange', () => { if (!input.locked && S.started && !S.paused && !input.capture) { S.paused = true; persist(); menu.show('pause'); } });
   canvas.addEventListener('click', () => { if (S.started && !S.paused && !input.locked) input.lock(); });
+  applySettings();
 
   // minimap raster (async, in slices so the loading bar moves)
   setStatus('Painting map…', 0.1);
@@ -115,7 +156,7 @@ async function boot() {
   terrain.update(S.foot.pos.x, S.foot.pos.z);
   await new Promise((res) => { const iv = setInterval(() => { terrain.update(S.foot.pos.x, S.foot.pos.z); const n = terrain.levels.filter((l) => l.loaded).length; setStatus('Streaming terrain…', 0.45 + 0.5 * n / terrain.levels.length); if (terrain.ready) { clearInterval(iv); res(); } }, 60); });
   forest.update(S.foot.pos.x, S.foot.pos.y, S.foot.pos.z, 0);
-  setStatus('Ready.', 1); goBtn.disabled = false; goBtn.textContent = 'Click to fly';
+  menu.ready();
 
   // ------------------------------------------------------------------ main loop
   const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _q = new THREE.Quaternion(), _m = new THREE.Matrix4();
@@ -131,18 +172,19 @@ async function boot() {
   function update(dt) {
     S.t += dt;
     if (input.hit('KeyH')) { document.exitPointerLock(); }
-    if (input.hit('KeyM')) { S.muted = !S.muted; sound.setMuted(S.muted); hud.toast(S.muted ? 'Sound off' : 'Sound on', 1200); }
-    if (input.hit('Backspace')) respawn();
+    stats.minutes += dt / 60;
+    if (input.hitA('mute')) { S.muted = !S.muted; sound.setMuted(S.muted); hud.toast(S.muted ? 'Sound off' : 'Sound on', 1200); }
+    if (input.hitA('respawn')) respawn();
     for (const k of [1, 2, 3]) if (input.hit('Digit' + k)) teleport(k);
-    if (input.hit('KeyV')) { S.cockpit = !S.cockpit; if (S.mode === 'flight') plane.setPilotVisible(!S.cockpit); }
+    if (input.hitA('view')) { S.cockpit = !S.cockpit; if (S.mode === 'flight') plane.setPilotVisible(!S.cockpit); }
 
     // mouse look
-    const sens = 0.0023;
+    const sens = 0.0023 * cfg.sens, inv = cfg.invertY ? -1 : 1;
     if (S.mode === 'foot') {
-      S.foot.camYaw += input.mx * sens; S.foot.camPitch = clamp(S.foot.camPitch + input.my * sens, -0.35, 1.2);
+      S.foot.camYaw += input.mx * sens; S.foot.camPitch = clamp(S.foot.camPitch + input.my * sens * inv, -0.35, 1.2);
     } else {
       if (input.mx || input.my) S.look.idle = 0; else S.look.idle += dt;
-      S.look.yaw += input.mx * sens; S.look.pitch = clamp(S.look.pitch + input.my * sens, -0.9, 1.0);
+      S.look.yaw += input.mx * sens; S.look.pitch = clamp(S.look.pitch + input.my * sens * inv, -0.9, 1.0);
       if (S.look.idle > 1.2) { const d = Math.exp(-dt * 2.2); S.look.yaw *= d; S.look.pitch *= d; }
       S.look.yaw = clamp(S.look.yaw, -3.0, 3.0);
     }
@@ -160,8 +202,8 @@ async function boot() {
   // -------------------------------------------------- on foot
   function updateFoot(dt) {
     const F = S.foot;
-    const ix = input.axis(['KeyA', 'ArrowLeft'], ['KeyD', 'ArrowRight']), iz = input.axis(['KeyS', 'ArrowDown'], ['KeyW', 'ArrowUp']);
-    const run = input.down('ShiftLeft', 'ShiftRight');
+    const ix = input.axisA('left', 'right'), iz = input.axisA('back', 'forward');
+    const run = input.on('run');
     const sy = Math.sin(F.camYaw), cy = Math.cos(F.camYaw);
     const dirx = sy * iz + cy * ix, dirz = -cy * iz + sy * ix;
     const len = Math.hypot(dirx, dirz);
@@ -184,7 +226,7 @@ async function boot() {
     const dPlane = _v.copy(F.pos).sub(flight.pos).setY(0).length();
     const canEnter = dPlane < 6.2 && !flight.crashed;
     hud.setPrompt(canEnter ? 'Press F to board' : '');
-    if (canEnter && input.hit('KeyF')) {
+    if (canEnter && input.hitA('interact')) {
       S.mode = 'flight'; setMode('flight'); S.cam.init = false; hud.setPrompt('');
       hud.toast('Throttle: Shift/Ctrl · Release brakes · Roll down the runway and pull back gently at ~50 kt', 5200);
     }
@@ -220,14 +262,15 @@ async function boot() {
   // -------------------------------------------------- flying
   function updateFlight(dt) {
     // throttle
-    if (input.down('ShiftLeft', 'ShiftRight', 'KeyR', 'PageUp')) S.throttle = Math.min(1, S.throttle + dt * 0.55);
-    if (input.down('ControlLeft', 'ControlRight', 'KeyC', 'PageDown')) S.throttle = Math.max(0, S.throttle - dt * 0.55);
-    if (input.hit('KeyG')) { S.flapsSet = ((Math.round(S.flapsSet * 3) + 1) % 4) / 3; hud.toast('Flaps ' + ['UP', '10°', '20°', '30°'][Math.round(S.flapsSet * 3)], 1200); }
-    if (input.hit('KeyT')) { S.assist = !S.assist; hud.toast(S.assist ? 'Stability assist ON' : 'Stability assist OFF — full manual control', 1800); }
-    const pitch = input.axis(['KeyW', 'ArrowUp'], ['KeyS', 'ArrowDown']);
-    const roll = input.axis(['KeyA', 'ArrowLeft'], ['KeyD', 'ArrowRight']);
-    const yaw = input.axis(['KeyQ'], ['KeyE']);
-    const inp = { pitch, roll, yaw, steer: clamp(yaw + roll, -1, 1), throttle: S.throttle, brake: input.down('Space') ? 1 : 0, flaps: S.flapsSet, assist: S.assist };
+    if (input.on('throttleUp')) S.throttle = Math.min(1, S.throttle + dt * 0.55);
+    if (input.on('throttleDown')) S.throttle = Math.max(0, S.throttle - dt * 0.55);
+    if (input.hitA('flaps')) { S.flapsSet = ((Math.round(S.flapsSet * 3) + 1) % 4) / 3; hud.toast('Flaps ' + ['UP', '10°', '20°', '30°'][Math.round(S.flapsSet * 3)], 1200); }
+    if (input.hitA('assist')) { S.assist = (S.assist + 1) % 3; hud.toast(['Assist OFF — full manual control', 'Assist: wings level', 'Assist: full (level + pitch hold)'][S.assist], 1800); }
+    const ramp = (cur, tgt, up, down) => { const r = tgt !== 0 && (cur === 0 || (Math.sign(tgt) === Math.sign(cur) && Math.abs(tgt) > Math.abs(cur))) ? up : down; return cur + clamp(tgt - cur, -r * dt, r * dt); };
+    const inv = cfg.invertY ? -1 : 1;
+    ctl.pitch = ramp(ctl.pitch, input.axisA('forward', 'back') * inv, 1.7, 4); ctl.roll = ramp(ctl.roll, input.axisA('left', 'right'), 2.4, 4.5); ctl.yaw = ramp(ctl.yaw, input.axisA('rudderL', 'rudderR'), 3, 5);
+    const pitch = ctl.pitch, roll = ctl.roll, yaw = ctl.yaw;
+    const inp = { pitch, roll, yaw, steer: clamp(yaw + roll, -1, 1), throttle: S.throttle, brake: input.on('brake') ? 1 : 0, flaps: S.flapsSet, assist: S.assist };
     const wasGround = flight.onGround;
     flight.step(dt, inp);
     if (flight.crashed && !S.crashT) onCrash();
@@ -243,15 +286,15 @@ async function boot() {
       S.stillT += dt;
       const near = W.AIRFIELDS.find((a) => Math.hypot(a.x - flight.pos.x, a.z - flight.pos.z) < 700);
       if (near && S.stillT > 1.2 && !S.landedMsg && S.wasAirborne) {
-        S.landedMsg = true; S.wasAirborne = false; hud.setMessage('LANDED', ''); setTimeout(() => hud.setMessage(''), 3200);
+        S.landedMsg = true; S.wasAirborne = false; stats.landings++; store.data.saves.auto = getSave(); persist(); hud.setMessage('LANDED', ''); setTimeout(() => hud.setMessage(''), 3200);
         hud.toast(`Welcome to ${near.name} — press F to get out`, 5000); S.dest = near.id === 'A' ? B : A;
       }
     } else S.stillT = 0;
-    if (!flight.onGround && flight.agl > 15) { S.wasAirborne = true; S.landedMsg = false; }
+    if (!flight.onGround && flight.agl > 15) { if (!S.wasAirborne) stats.flights++; S.wasAirborne = true; S.landedMsg = false; }
     // exit
     const canExit = flight.onGround && flight.groundSpeed < 2.5 && !flight.crashed;
     hud.setPrompt(canExit ? 'Press F to get out' : '');
-    if (canExit && input.hit('KeyF')) {
+    if (canExit && input.hitA('interact')) {
       _v.set(-3.4, 0, 1.0).applyQuaternion(flight.quat); S.foot.pos.set(flight.pos.x + _v.x, 0, flight.pos.z + _v.z); S.foot.pos.y = W.height(S.foot.pos.x, S.foot.pos.z);
       S.foot.face = flight.heading - Math.PI / 2; S.foot.camYaw = flight.heading + Math.PI / 2 + 0.4; S.foot.camPitch = 0.2; S.foot.vel.set(0, 0, 0); S.foot.speed = 0;
       S.cam.init = false; setMode('foot'); hud.setPrompt(''); hud.setMessage('');
@@ -263,7 +306,7 @@ async function boot() {
   }
 
   function onCrash() {
-    S.crashT = 0.001; sound.thump(4);
+    S.crashT = 0.001; stats.crashes++; sound.thump(4);
     hud.setMessage(`CRASHED<small>${flight.crashed} — respawning (or press Backspace)</small>`, 'bad');
     el_msg_html();
     plane.root.visible = false;
@@ -317,6 +360,7 @@ async function boot() {
   // -------------------------------------------------- render
   function render(dt) {
     const flying = S.mode === 'flight';
+    if (!S.started) { const t = performance.now() * 0.00018; camera.position.set(-104 + Math.cos(t) * 17, A.alt + 4.5, 395 + Math.sin(t) * 17); camera.up.set(0, 1, 0); camera.lookAt(-108, A.alt + 1.6, 395); camera.fov = 52; camera.updateProjectionMatrix(); }
     const focus = flying ? flight.pos : S.foot.pos;
     const cp = camera.position;
     if (S.debugCam) { camera.position.set(...S.debugCam.pos); camera.up.set(0, 1, 0); camera.lookAt(...S.debugCam.at); if (S.debugCam.fov) { camera.fov = S.debugCam.fov; camera.updateProjectionMatrix(); } }
@@ -341,7 +385,7 @@ async function boot() {
   window.__game = { S, flight, plane, camera, scene, terrain, renderer, teleport, hud, respawn, input, resume: () => { S.started = true; S.paused = false; $('overlay').style.display = 'none'; } };
 }
 
-const fail = (e) => { console.error(e); $('overlay').style.display = 'flex'; const g = $('go'); if (g) { g.disabled = true; g.textContent = 'Failed to start'; } setStatus('Error: ' + (e && e.message ? e.message : e) + ' — try adding ?gl to the URL', 0); };
+const fail = (e) => { console.error(e); $('overlay').style.display = 'flex'; setStatus('Error: ' + (e && e.message ? e.message : e) + ' — try adding ?gl to the URL', 0); };
 addEventListener('error', (ev) => fail(ev.error || ev.message));
 addEventListener('unhandledrejection', (ev) => fail(ev.reason));
 boot().catch(fail);
