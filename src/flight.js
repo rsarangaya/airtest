@@ -65,11 +65,11 @@ export const SPECS = {
     Cm0: 0.0, Cma: -0.7, Cmq: -22, Cmde: 1.0, maxElev: 0.5, Clp: -0.55, Clb: -0.06, Clda: 0.22, maxAil: 0.5, Cnb: 0.07, Cnr: -0.3, Cndr: 0.12, maxRud: 0.4,
     wheels: [
       { name: 'claw', p: V3(0, -0.85, -0.9), k: 9000, c: 1500, brake: true, mu: 0.8, roll: 0.4 },
-      { name: 'left', p: V3(-0.4, -0.85, 0.8), k: 9000, c: 1500, brake: true, mu: 0.8, roll: 0.4 },
-      { name: 'right', p: V3(0.4, -0.85, 0.8), k: 9000, c: 1500, brake: true, mu: 0.8, roll: 0.4 },
+      { name: 'left', p: V3(-0.9, -0.85, 0.8), k: 9000, c: 1500, brake: true, mu: 0.8, roll: 0.4 },
+      { name: 'right', p: V3(0.9, -0.85, 0.8), k: 9000, c: 1500, brake: true, mu: 0.8, roll: 0.4 },
       { name: 'tail', p: V3(0, -0.5, 1.9), k: 12000, c: 2000, skid: true },
     ],
-    hard: [V3(0, 0.1, -1.4), V3(-4.4, 0.3, 0.4), V3(4.4, 0.3, 0.4), V3(0, 0.45, 0.6)], maxStroke: 0.32,
+    hard: [V3(0, 0.1, -1.4), V3(-4.4, 0.95, 0.4), V3(4.4, 0.95, 0.4), V3(0, 0.45, 0.6)], maxStroke: 0.32,
     radius: 3.2, cgh: 0.85, spawnX: -108, body: [-1.4, 1.9, 0.9], exit: [-2.4, 0.6], camDist: 8, camH: 2.2,
   },
 };
@@ -220,7 +220,7 @@ export class Flight {
     const Mx = qS * P.c * (P.Cm0 + P.Cma * aEff + P.Cmq * w.x * P.c / (2 * Vs) - 0.05 * this.flaps) + qcS * P.c * P.Cmde * this.elev * P.maxElev;
     const Mz = qS * P.b * (-P.Clb * beta + P.Clp * w.z * P.b / (2 * Vs)) - qcS * P.b * P.Clda * this.ail * P.maxAil;
     const My = qS * P.b * (-P.Cnb * beta + P.Cnr * w.y * P.b / (2 * Vs) + P.Cnda * this.ail * 0.4) - qcS * P.b * P.Cndr * this.rud * P.maxRud
-      + T * P.pfactor * (1 - smooth(10, 45, V));   // P-factor / torque: yaws left on full-power takeoff
+      + T * P.pfactor * (1 - smooth(10, 45, V)) * (this.onGround ? 0.25 : 1);   // P-factor / torque: yaws left on full-power takeoff
     const torque = _t.set(Mx, My, Mz);
 
     // ---- gravity

@@ -55,8 +55,8 @@ export class Vulture {
     }
     // landing talons
     this.talons = new THREE.Group(); B.add(this.talons); this.legs = [];
-    [[0, -0.85, -0.9], [-0.4, -0.85, 0.8], [0.4, -0.85, 0.8]].forEach(([x, y, z], i) => {
-      const g = new THREE.Group(); g.position.set(x * 0.6, -0.1, z * 0.7); this.talons.add(g);
+    [[0, -0.85, -0.9], [-0.9, -0.85, 0.8], [0.9, -0.85, 0.8]].forEach(([x, y, z], i) => {
+      const g = new THREE.Group(); g.position.set(x * 0.8, -0.1, z * 0.7); this.talons.add(g);
       const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.6, 6), metal); leg.position.y = -0.3; g.add(leg);
       for (let c = -1; c <= 1; c++) { const claw = new THREE.Mesh(new THREE.ConeGeometry(0.025, 0.2, 5), metal); claw.position.set(c * 0.07, -0.62, 0.06); claw.rotation.x = Math.PI * 0.6; g.add(claw); }
       this.legs.push({ g, x, y, z });

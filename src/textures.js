@@ -145,7 +145,7 @@ export function signTexture(text, sub) {
   return canvasTex(512, 128, (g, w, h) => {
     g.fillStyle = '#1b2430'; g.fillRect(0, 0, w, h);
     g.fillStyle = '#f0b429'; g.fillRect(0, 0, w, 8); g.fillRect(0, h - 8, w, 8);
-    g.fillStyle = '#fff'; g.font = 'bold 62px Arial'; g.textAlign = 'center'; g.fillText(text, w / 2, 76);
+    g.fillStyle = '#fff'; g.font = 'bold 44px Arial'; g.textAlign = 'center'; g.fillText(text, w / 2, 76);
     g.fillStyle = '#9fb3c8'; g.font = '24px Arial'; g.fillText(sub, w / 2, 112);
   });
 }

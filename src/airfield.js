@@ -108,10 +108,10 @@ export class Airfields {
     stripe.rotation.x = -Math.PI / 2; stripe.position.set(W.APRON_A.cx - a.x + 20, 0.05, W.APRON_A.cz - a.z); g.add(stripe);
     const stripe2 = new THREE.Mesh(new THREE.PlaneGeometry(75, 0.4), stripe.material); stripe2.rotation.x = -Math.PI / 2; stripe2.position.set(W.APRON_A.cx - a.x - 17, 0.05, W.APRON_A.cz - a.z); g.add(stripe2);
     // hangar (door faces +X, towards the runway)
-    const hangar = this.buildHangar({ D: 24, Wd: 26, wallH: 7, rise: 5, doorW: 19, doorH: 6.2, name: 'SKYHAVEN AVIATION', sub: 'Maintenance - Fuel - Charter' });
+    const hangar = this.buildHangar({ D: 30, Wd: 36, wallH: 9, rise: 6, doorW: 30, doorH: 8, name: 'SKYHAVEN AVIATION', sub: 'Maintenance - Fuel - Charter' });
     hangar.position.set(-108 - a.x, 0, 395 - a.z); g.add(hangar); g.updateMatrixWorld(true);
     f.hangar = hangar;
-    const D = 24, Wd = 26, dw = 19;
+    const D = 30, Wd = 36, dw = 30;
     this.addObstacle(g, -108 - D / 2 - a.x, 395 - a.z, 0.4, Wd / 2, 8);
     this.addObstacle(g, -108 - a.x, 395 - Wd / 2 - a.z, D / 2, 0.4, 8);
     this.addObstacle(g, -108 - a.x, 395 + Wd / 2 - a.z, D / 2, 0.4, 8);
@@ -206,13 +206,13 @@ export class Airfields {
     g.add(term); g.updateMatrixWorld(true); this.addObstacle(g, ap.v - 38, -ap.u + 8, 7.2, 19.2, 7);
     // small hangars
     for (let i = 0; i < 2; i++) {
-      const hg = this.buildHangar({ D: 16, Wd: 18, wallH: 5, rise: 3.5, doorW: 14, doorH: 4.3, name: i ? 'HARBOR AIR' : 'COASTAL FLYING', sub: 'Hangar ' + (i + 1) });
-      hg.position.set(ap.v - 30, 0, -ap.u - 40 - i * 24); hg.rotation.y = 0; g.add(hg);
+      const hg = this.buildHangar({ D: 18, Wd: 24, wallH: 6, rise: 4, doorW: 20, doorH: 5.5, name: i ? 'HARBOR AIR' : 'COASTAL FLYING', sub: 'Hangar ' + (i + 1) });
+      hg.position.set(ap.v - 30, 0, -ap.u - 40 - i * 28); hg.rotation.y = 0; g.add(hg);
     }
     g.updateMatrixWorld(true);
-    for (let i = 0; i < 2; i++) { const cx = ap.v - 30, cz = -ap.u - 40 - i * 24;
-      this.addObstacle(g, cx - 8, cz, 0.4, 9, 6); this.addObstacle(g, cx, cz - 9, 8, 0.4, 6); this.addObstacle(g, cx, cz + 9, 8, 0.4, 6);
-      this.addObstacle(g, cx + 8, cz - 6, 0.4, 2, 6); this.addObstacle(g, cx + 8, cz + 6, 0.4, 2, 6); }
+    for (let i = 0; i < 2; i++) { const cx = ap.v - 30, cz = -ap.u - 40 - i * 28;
+      this.addObstacle(g, cx - 9, cz, 0.4, 12, 7); this.addObstacle(g, cx, cz - 12, 9, 0.4, 7); this.addObstacle(g, cx, cz + 12, 9, 0.4, 7);
+      this.addObstacle(g, cx + 9, cz - 11, 0.4, 1, 7); this.addObstacle(g, cx + 9, cz + 11, 0.4, 1, 7); }
     // fuel farm
     for (let i = 0; i < 3; i++) cyl(4, 4, 8, m.white, ap.v - 60, 4, -ap.u + 70 + i * 10, g, 20);
     // small tower
