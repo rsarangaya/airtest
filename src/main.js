@@ -10,6 +10,8 @@ import { createCharacter } from './character.js';
 import { Input } from './input.js';
 import { Hud } from './hud.js';
 import { Sound } from './audio.js';
+import { FX } from './fx.js';
+import { Towers } from './towers.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = W.clamp, TAU = Math.PI * 2, WORLD_UP = new THREE.Vector3(0, 1, 0);
@@ -54,15 +56,15 @@ async function boot() {
   const terrain = new Terrain(scene), water = new Water(scene), sky = new Sky(scene, camera);
   const forest = new Forest(scene), cities = new Cities(scene), airfields = new Airfields(scene);
   const A = W.AIRFIELDS[0], B = W.AIRFIELDS[1];
+  const fx = new FX(scene, camera, W.height), towers = new Towers(scene, fx);
   const physWorld = {
     height: W.height, normalAt: W.normalAt, surfaceAt: W.surfaceAt,
-    collide: (x, yb, z, r, yt) => airfields.collide(x, yb, z, r) || cities.collide(x, yb, z, r, yt),
+    collide: (x, yb, z, r, yt) => airfields.collide(x, yb, z, r) || towers.collide(x, yb, z, r, yt) || cities.collide(x, yb, z, r, yt),
   };
   const hud = new Hud(); const input = new Input(canvas); const sound = new Sound();
   const plane = new Plane(); scene.add(plane.root);
   const flight = new Flight(physWorld);
   const player = createCharacter(); scene.add(player.group);
-  const smoke = makeSmoke(scene);
 
   // ------------------------------------------------------------------ game state
   const S = {
@@ -79,8 +81,9 @@ async function boot() {
     flight.reset(HANGAR_PLANE.clone(), Math.PI / 2);
     S.flapsSet = 0; S.throttle = 0; S.mode = 'foot'; S.airTime = 0; S.wasGround = true; S.landedMsg = false; S.crashT = 0; S.dest = B;
     S.foot.pos.set(-110, A.alt, 395 + 7.8); S.foot.face = Math.PI; S.foot.camYaw = Math.PI * 0.62; S.foot.camPitch = 0.2; S.foot.speed = 0;
-    hud.setMessage(''); hud.showFlight(false); smoke.clear(); setMode('foot');
+    hud.setMessage(''); hud.showFlight(false); resetWorld(); setMode('foot');
   }
+  function resetWorld() { fx.clear(); towers.reset(); plane.root.visible = true; S.boom = 0; }
   function setMode(m) {
     S.mode = m; const flying = m === 'flight';
     player.group.visible = !flying; plane.setPilotVisible(flying && !S.cockpit); hud.showFlight(flying);
@@ -95,7 +98,7 @@ async function boot() {
     else if (n === 2) { const u = -(B.len / 2 - 60); flight.reset(new THREE.Vector3(B.x + fwdB[0] * u, B.alt + 1.33, B.z + fwdB[1] * u), B.heading); S.dest = A; }
     else { const u = -3300; flight.reset(new THREE.Vector3(B.x + fwdB[0] * u, B.alt + 300, B.z + fwdB[1] * u), B.heading, 38); S.dest = B; flight.flaps = 0.33; S.flapsSet = 1 / 3; S.throttle = 0.3; }
     flight.throttle = S.throttle; S.crashT = 0; S.airTime = n === 3 ? 10 : 0; S.wasGround = n !== 3; S.landedMsg = false; S.cam.init = false;
-    hud.setMessage(''); smoke.clear(); setMode('flight');
+    hud.setMessage(''); resetWorld(); setMode('flight');
   }
   respawn();
 
@@ -148,7 +151,7 @@ async function boot() {
     if (S.mode === 'foot') updateFoot(dt); else updateFlight(dt);
 
     // smoke particles for crashes
-    smoke.update(dt);
+    fx.update(dt); towers.update(dt); S.boom = Math.max(0, (S.boom || 0) - dt * 0.6);
     // aircraft visuals (always, so it sits correctly while we walk around)
     plane.update(dt, flight, S.cockpit && S.mode === 'flight');
     airfields.updaters.forEach((u) => u(S.t));
@@ -264,7 +267,11 @@ async function boot() {
     S.crashT = 0.001; sound.thump(4);
     hud.setMessage(`CRASHED<small>${flight.crashed} — respawning (or press Backspace)</small>`, 'bad');
     el_msg_html();
-    smoke.burst(flight.pos);
+    plane.root.visible = false;
+    const hit = towers.takeHit();
+    fx.explode(flight.pos, hit ? 2.4 : 1.7);
+    if (hit) towers.blast(hit, 50);
+    S.boom = 1; sound.thump(9);
   }
   function el_msg_html() { $('msg').innerHTML = `CRASHED<small>${flight.crashed} — respawning, or press Backspace</small>`; }
 
@@ -290,7 +297,8 @@ async function boot() {
       const right = new THREE.Vector3().crossVectors(C.fwd, C.up).normalize(), up = new THREE.Vector3().crossVectors(right, C.fwd).normalize();
       // free-look orbit
       const yaw = S.look.yaw, pit = S.look.pitch;
-      const dist = 11.5 + speed * 0.025, h = 3.2;
+      const pull = f.crashed ? Math.min(170, S.crashT * 40) : 0; // after a crash the camera pulls back to show the aftermath
+      const dist = 11.5 + speed * 0.025 + pull, h = 3.2 + pull * 0.3;
       const back = C.fwd.clone().multiplyScalar(-Math.cos(yaw) * Math.cos(pit)).addScaledVector(right, -Math.sin(yaw) * Math.cos(pit)).addScaledVector(up, Math.sin(pit) * 0.9);
       const desired = f.pos.clone().addScaledVector(back, dist).addScaledVector(up, h * Math.cos(pit));
       const gh = W.height(desired.x, desired.z) + 1.8; if (desired.y < gh) desired.y = gh;
@@ -305,7 +313,7 @@ async function boot() {
     camera.updateProjectionMatrix();
   }
   function shake(dt, f) {
-    const a = f.shake * 0.012 + (f.onGround ? Math.min(f.groundSpeed, 40) / 40 * 0.0025 * (f.throttle + 0.3) : 0) + (f.throttle * 0.0006);
+    const a = (S.boom || 0) * 0.03 + f.shake * 0.012 + (f.onGround ? Math.min(f.groundSpeed, 40) / 40 * 0.0025 * (f.throttle + 0.3) : 0) + (f.throttle * 0.0006);
     if (a > 0) { camera.rotation.z += (Math.random() - 0.5) * a; camera.rotation.x += (Math.random() - 0.5) * a; }
   }
 
@@ -334,19 +342,6 @@ async function boot() {
 
   renderer.setAnimationLoop(frame);
   window.__game = { S, flight, plane, camera, scene, terrain, renderer, teleport, hud, respawn, input, resume: () => { S.started = true; S.paused = false; $('overlay').style.display = 'none'; } };
-}
-
-// ---------------------------------------------------------------------- crash smoke (a handful of sprites)
-function makeSmoke(scene) {
-  const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
-  const gr = g.createRadialGradient(32, 32, 2, 32, 32, 30); gr.addColorStop(0, 'rgba(40,40,40,0.9)'); gr.addColorStop(1, 'rgba(40,40,40,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
-  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
-  const list = [];
-  return {
-    burst(p) { for (let i = 0; i < 14; i++) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0.8 })); s.position.copy(p).add(new THREE.Vector3((Math.random() - 0.5) * 4, Math.random() * 1.5, (Math.random() - 0.5) * 4)); s.scale.setScalar(2 + Math.random() * 3); s.userData = { v: new THREE.Vector3((Math.random() - 0.5) * 1.2, 2 + Math.random() * 2.5, (Math.random() - 0.5) * 1.2), age: -Math.random() * 0.8 }; scene.add(s); list.push(s); } },
-    update(dt) { for (let i = list.length - 1; i >= 0; i--) { const s = list[i], u = s.userData; u.age += dt; if (u.age < 0) continue; s.position.addScaledVector(u.v, dt); s.scale.addScalar(dt * 2.4); s.material.opacity = Math.max(0, 0.8 - u.age * 0.12); if (u.age > 6.5) { scene.remove(s); s.material.dispose(); list.splice(i, 1); } } },
-    clear() { for (const s of list) { scene.remove(s); s.material.dispose(); } list.length = 0; },
-  };
 }
 
 const fail = (e) => { console.error(e); $('overlay').style.display = 'flex'; const g = $('go'); if (g) { g.disabled = true; g.textContent = 'Failed to start'; } setStatus('Error: ' + (e && e.message ? e.message : e) + ' — try adding ?gl to the URL', 0); };
