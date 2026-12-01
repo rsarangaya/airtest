@@ -64,7 +64,7 @@ export class Cities {
   constructor(scene) {
     this.buildings = W.generateBuildings();
     this.grid = new Map();
-    const tile = windowTile();
+    const { tile, lit } = windowTile(); this.mats = [];
     const palette = [0xe8e2d6, 0xcfd6de, 0xd9cdb8, 0xbac4cf, 0xf2efe8, 0xc7b9a6].map((c) => new THREE.Color(c));
     const groups = BUCKETS.map(() => []);
     for (const b of this.buildings) {
@@ -81,9 +81,9 @@ export class Cities {
       const uv = geo.attributes.uv, nrm = geo.attributes.normal;
       for (let i = 0; i < uv.count; i++) {
         if (Math.abs(nrm.getY(i)) > 0.5) uv.setXY(i, 0.5 + 0.02 * (uv.getX(i) - 0.5), 0.5 + 0.02 * (uv.getY(i) - 0.5)); // roofs: flat wall colour
-        else uv.setXY(i, uv.getX(i) * 5, uv.getY(i) * rows);
+        else uv.setXY(i, uv.getX(i) * 1.25, uv.getY(i) * rows / 4);
       }
-      const mat = new THREE.MeshStandardMaterial({ map: tile, roughness: 0.8, metalness: 0.05 });
+      const mat = new THREE.MeshStandardMaterial({ map: tile, emissiveMap: lit, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.8, metalness: 0.05 }); this.mats.push(mat);
       const mesh = new THREE.InstancedMesh(geo, mat, list.length);
       mesh.frustumCulled = false; mesh.castShadow = false; mesh.receiveShadow = true;
       const col = new THREE.Color();
@@ -107,6 +107,7 @@ export class Cities {
       scene.add(mesh);
     }
   }
+  setNight(k) { for (const m of this.mats) m.emissiveIntensity = k * 1.6; }
   /** Returns a collision record if a vertical cylinder at (x,z) with radius r between yLo..yHi overlaps a building. */
   collide(x, yLo, z, r, yHi) {
     const gx = Math.floor(x / 200), gz = Math.floor(z / 200);

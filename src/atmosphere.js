@@ -1,0 +1,100 @@
+// Time of day + weather. Drives sky colours, sun/moon light, fog, clouds, rain, wind/turbulence and lightning.
+import * as THREE from 'three';
+
+const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
+const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const C = (h) => new THREE.Color(h);
+const PAL = { dayZ: C(0x2a62b0), dayH: C(0xa9c4dc), duskZ: C(0x35457a), duskH: C(0xf0905a), nightZ: C(0x02050d), nightH: C(0x0b1424), grayZ: C(0x5d6873), grayH: C(0x808a93) };
+
+export const WEATHER = {
+  clear: { cloud: 0.35, dark: 0, fog: 5.2e-5, rain: 0, wind: 3, turb: 0.05 },
+  cloudy: { cloud: 0.75, dark: 0.25, fog: 6e-5, rain: 0, wind: 6, turb: 0.15 },
+  overcast: { cloud: 1, dark: 0.6, fog: 1.1e-4, rain: 0, wind: 8, turb: 0.25 },
+  fog: { cloud: 0.5, dark: 0.25, fog: 6e-4, rain: 0, wind: 2, turb: 0.05 },
+  rain: { cloud: 1, dark: 0.8, fog: 2.2e-4, rain: 0.7, wind: 9, turb: 0.45 },
+  storm: { cloud: 1, dark: 1, fog: 3.5e-4, rain: 1, wind: 16, turb: 0.9 },
+};
+export const WEATHER_IDS = Object.keys(WEATHER);
+export const FLOW = { off: 0, slow: 1 / 180, normal: 1 / 60, fast: 1 / 15 }; // game hours per real second
+
+export class Atmosphere {
+  constructor({ scene, sky, sun, hemi, cities, onThunder }) {
+    Object.assign(this, { scene, sky, sun, hemi, cities, onThunder });
+    this.hour = 11; this.flow = 'off'; this.weather = 'clear'; this.cur = { ...WEATHER.clear };
+    this.sunDir = new THREE.Vector3(); this.moonDir = new THREE.Vector3(); this.lastE = 9; this.lastD = 9;
+    this.night = 0; this.fogColor = new THREE.Color(); this.lightningT = 8; this.flashT = 0; this.rainOn = 0;
+    this.flashEl = document.getElementById('flash'); this.wind = new THREE.Vector3(); this.turb = 0;
+    // rain: one LineSegments draw call; particles live in a box around the camera
+    this.N = 1800; this.rp = new Float32Array(this.N * 3); for (let i = 0; i < this.N; i++) this.rp.set([(Math.random() - 0.5) * 90, (Math.random() - 0.5) * 70, (Math.random() - 0.5) * 90], i * 3);
+    const g = new THREE.BufferGeometry(); this.rpos = new Float32Array(this.N * 6); g.setAttribute('position', new THREE.BufferAttribute(this.rpos, 3).setUsage(THREE.DynamicDrawUsage));
+    this.rain = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xb4c4d8, transparent: true, opacity: 0.38, depthWrite: false, fog: false })); this.rain.frustumCulled = false; this.rain.renderOrder = 10; this.rain.visible = false; scene.add(this.rain);
+    this.apply(true);
+  }
+  setWeather(id) { if (WEATHER[id]) this.weather = id; }
+  setHour(h) { this.hour = ((h % 24) + 24) % 24; this.lastE = 9; }
+  get clock() { const h = Math.floor(this.hour), m = Math.floor((this.hour - h) * 60); return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0'); }
+
+  /** Sun direction from the hour: rises in the east (+X) at 06:00, sets in the west at 18:00. */
+  _sun() { const a = (this.hour - 6) / 12 * Math.PI; this.sunDir.set(Math.cos(a), Math.sin(a) * 0.88, 0.4).normalize(); this.moonDir.copy(this.sunDir).negate(); }
+
+  apply(force) {
+    this._sun(); const e = this.sunDir.y, cur = this.cur, dark = cur.dark;
+    const dayK = smooth(-0.12, 0.3, e), duskK = Math.max(0, 1 - Math.abs(e - 0.02) / 0.22) * (1 - dark * 0.6);
+    if (!force && Math.abs(e - this.lastE) < 0.004 && Math.abs(dark - this.lastD) < 0.01) return;
+    this.lastE = e; this.lastD = dark;
+    const zen = PAL.nightZ.clone().lerp(PAL.dayZ, dayK).lerp(PAL.duskZ, duskK * 0.7), hor = PAL.nightH.clone().lerp(PAL.dayH, dayK).lerp(PAL.duskH, duskK * 0.85);
+    const gz = PAL.grayZ.clone().multiplyScalar(0.12 + 0.88 * dayK), gh = PAL.grayH.clone().multiplyScalar(0.12 + 0.88 * dayK);
+    zen.lerp(gz, dark * 0.85); hor.lerp(gh, dark * 0.85);
+    const sunC = C(0xfff1d0).lerp(C(0xff8a40), duskK);
+    this.sky.recolor(this.sunDir, zen, hor, sunC, (1 - dark * 0.9) * smooth(-0.15, 0.05, e));
+    this.sky.moonDir = this.moonDir;
+    this.fogColor.copy(hor).convertSRGBToLinear(); this.scene.fog.color.copy(this.fogColor); this.scene.background.copy(this.fogColor);
+    // lights
+    const sunI = 3.4 * smooth(0, 0.25, e) * (1 - 0.65 * dark), moonI = 0.65 * smooth(0, 0.2, -e) * (1 - 0.6 * dark);
+    this.baseSun = e >= 0 ? sunI : moonI;
+    this.sun.color.set(e >= 0 ? 0xfff0d8 : 0x9fb4ff).lerp(C(0xff9a50), e >= 0 ? duskK * 0.8 : 0);
+    this.hemi.intensity = 0.34 + 1.0 * dayK * (1 - 0.3 * dark) + 0.05 * (1 - dayK);
+    this.hemi.color.copy(C(0x1c2a48).lerp(C(0xbcd6ff), dayK)); this.hemi.groundColor.copy(C(0x14140f).lerp(C(0x6b6a52), dayK));
+    this.night = 1 - smooth(-0.1, 0.12, e);
+    this.sky.stars.material.opacity = smooth(0.05, -0.2, e) * (1 - dark * 0.92);
+    this.sky.moon.visible = this.moonDir.y > -0.05; this.sky.moon.material.opacity = (1 - dark) * smooth(0.0, -0.15, e);
+    const cm = this.sky.clouds.mesh.material; cm.color.set(0xffffff).lerp(C(0x6f7882), dark).multiplyScalar(0.16 + 0.84 * dayK).lerp(C(0xf0a070).multiplyScalar(0.8), duskK * 0.35);
+    if (this.cities) this.cities.setNight(this.night);
+  }
+
+  update(dt, cam, camVel) {
+    this.hour = (this.hour + dt * FLOW[this.flow]) % 24;
+    const T = WEATHER[this.weather], k = 1 - Math.exp(-dt * 0.25), c = this.cur;
+    for (const key of Object.keys(T)) c[key] += (T[key] - c[key]) * k;
+    this.apply(false);
+    this.scene.fog.density = c.fog; this.sky.clouds.coverage = c.cloud;
+    // directional light follows the sun (or moon); lightning briefly overexposes it
+    const dir = this.sunDir.y >= 0 ? this.sunDir : this.moonDir; this.sun.userData.dir = dir;
+    this.flashT = Math.max(0, this.flashT - dt * 5);
+    this.sun.intensity = this.baseSun + this.flashT * 6;
+    // wind + turbulence handed to the flight model by the caller
+    this.wind.set(Math.cos(0.6) * c.wind, 0, Math.sin(0.6) * c.wind); this.turb = c.turb;
+    // rain
+    const ri = c.rain; this.rain.visible = ri > 0.03;
+    if (this.rain.visible) {
+      const n = Math.floor(this.N * ri), pos = this.rpos, rp = this.rp, fall = 30, vx = this.wind.x - camVel.x, vy = -fall - camVel.y, vz = this.wind.z - camVel.z;
+      for (let i = 0; i < n; i++) {
+        let x = rp[i * 3] + vx * dt, y = rp[i * 3 + 1] + vy * dt, z = rp[i * 3 + 2] + vz * dt;
+        if (x > 45) x -= 90; else if (x < -45) x += 90; if (y > 35) y -= 70; else if (y < -35) y += 70; if (z > 45) z -= 90; else if (z < -45) z += 90;
+        rp[i * 3] = x; rp[i * 3 + 1] = y; rp[i * 3 + 2] = z;
+        const l = 0.045; pos[i * 6] = cam.x + x; pos[i * 6 + 1] = cam.y + y; pos[i * 6 + 2] = cam.z + z; pos[i * 6 + 3] = cam.x + x - vx * l; pos[i * 6 + 4] = cam.y + y - vy * l; pos[i * 6 + 5] = cam.z + z - vz * l;
+      }
+      this.rain.geometry.attributes.position.needsUpdate = true; this.rain.geometry.setDrawRange(0, n * 2);
+      this.rain.material.opacity = 0.18 + 0.25 * ri * (0.4 + 0.6 * (1 - this.night * 0.6));
+    }
+    // lightning in storms
+    if (this.weather === 'storm') {
+      this.lightningT -= dt;
+      if (this.lightningT <= 0) {
+        this.lightningT = 4 + Math.random() * 9; this.flashT = 1;
+        if (this.flashEl) { this.flashEl.style.transition = 'none'; this.flashEl.style.opacity = 0.35; void this.flashEl.offsetWidth; this.flashEl.style.transition = 'opacity .5s ease-out'; this.flashEl.style.opacity = 0; }
+        if (this.onThunder) setTimeout(this.onThunder, 400 + Math.random() * 2500);
+      }
+    }
+  }
+}

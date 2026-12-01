@@ -18,10 +18,13 @@ export const ACTIONS = [
   ['view', 'Cockpit / chase view', ['KeyV']],
   ['mute', 'Mute sound', ['KeyM']],
   ['respawn', 'Respawn at hangar', ['Backspace']],
+  ['light', 'Landing light', ['KeyL']],
+  ['timeSkip', 'Skip +3 hours', ['KeyN']],
+  ['weather', 'Next weather', ['KeyB']],
 ];
 
 export const DEFAULTS = {
-  renderer: 'webgl', pixelRatio: 1.75, shadows: true, trees: 1, volume: 0.6, sens: 1, invertY: false, assist: 0,
+  plane: 'cessna', hour: 11, flow: 'off', weather: 'clear', renderer: 'webgl', pixelRatio: 1.75, shadows: true, trees: 1, volume: 0.6, sens: 1, invertY: false, assist: 0,
   keys: Object.fromEntries(ACTIONS.map(([id, , k]) => [id, k.slice()])),
 };
 

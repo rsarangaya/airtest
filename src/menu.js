@@ -1,5 +1,7 @@
 // Start / pause menu, options (controls, gameplay, graphics, audio) and save slots. Plain DOM, no dependencies.
 import { ACTIONS, DEFAULTS, keyLabel } from './settings.js';
+import { SPECS } from './flight.js';
+import { WEATHER_IDS } from './atmosphere.js';
 
 const GROUP = (a) => (a === 'run' ? 'foot' : ['rudderL', 'rudderR', 'throttleUp', 'throttleDown', 'brake', 'flaps', 'assist'].includes(a) ? 'flight' : 'both');
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -31,15 +33,22 @@ export class Menu {
       if (!L.ready) h += `<button disabled>${esc(L.text)}</button><div id="bar"><i style="width:${Math.round(L.p * 100)}%"></i></div>`;
       else if (title) h += `${last ? `<button data-a="continue" class="pri">Continue</button>` : ''}<button data-a="new" class="${last ? '' : 'pri'}">New Game</button><button data-a="slots">Load Game</button>`;
       else h += `<button data-a="resume" class="pri">Resume</button><button data-a="slots">Save / Load</button>`;
-      if (L.ready) h += `<button data-a="options">Options</button>${title ? '' : '<button data-a="quit">Quit to title</button>'}`;
+      if (L.ready) h += `<button data-a="planes">Choose aircraft — ${esc(SPECS[S.plane].name)}</button><button data-a="options">Options</button>${title ? '' : '<button data-a="quit">Quit to title</button>'}`;
       h += `</div><div class="stats">${st.flights} flights · ${st.landings} landings · ${st.crashes} crashes · ${Math.round(st.minutes)} min flown</div>`;
+    } else if (this.screen === 'planes') {
+      h += `<h2>Choose aircraft</h2><div class="cards">`;
+      for (const [id, sp] of Object.entries(SPECS)) {
+        const bar = (n, v) => `<div class="bar"><span>${n}</span><i><b style="width:${v * 20}%"></b></i></div>`;
+        h += `<button class="card${S.plane === id ? ' on' : ''}" data-a="pick" data-k="${id}"><strong>${esc(sp.name)}</strong><em>${esc(sp.desc)}</em>${bar('Speed', sp.stats.speed)}${bar('Agility', sp.stats.agility)}${bar('Easy to fly', sp.stats.ease)}</button>`;
+      }
+      h += `</div><p class="hint">Picking an aircraft puts it in the hangar and respawns you on foot.</p><div class="btns"><button data-a="back">Back</button></div>`;
     } else if (this.screen === 'slots') {
       const sv = this.store.data.saves, pause = this.mode === 'pause';
       h += `<h2>${pause ? 'Save / Load' : 'Load Game'}</h2><div class="slots">`;
       for (const k of ['auto', '1', '2', '3']) h += `<div class="slot"><b>${k === 'auto' ? 'Autosave' : 'Slot ' + k}</b><div class="sum">${this.summary(sv[k])}</div><div>${sv[k] ? `<button data-a="load" data-k="${k}">Load</button>` : ''}${pause && k !== 'auto' ? `<button data-a="save" data-k="${k}">Save</button>` : ''}</div></div>`;
       h += `</div><div class="btns"><button data-a="back">Back</button></div>`;
     } else {
-      h += `<div class="tabs">${['controls', 'gameplay', 'graphics', 'audio'].map((t) => `<button data-a="tab" data-k="${t}" class="${t === this.tab ? 'on' : ''}">${t}</button>`).join('')}</div><div class="pane">`;
+      h += `<div class="tabs">${['controls', 'gameplay', 'world', 'graphics', 'audio'].map((t) => `<button data-a="tab" data-k="${t}" class="${t === this.tab ? 'on' : ''}">${t}</button>`).join('')}</div><div class="pane">`;
       if (this.tab === 'controls') {
         h += `<div class="keys">`;
         for (const [id, name] of ACTIONS) {
@@ -51,6 +60,12 @@ export class Menu {
         h += `<div class="row"><label>Flight assist (default)</label><div class="seg">${['Off — full manual', 'Wings level', 'Full assist'].map((n, i) => `<button data-a="set" data-k="assist" data-v="${i}" class="${S.assist === i ? 'on' : ''}">${n}</button>`).join('')}</div></div>
         <div class="row"><label>Mouse sensitivity</label><input type="range" min="0.3" max="2.5" step="0.05" value="${S.sens}" data-s="sens"><output>${S.sens.toFixed(2)}×</output></div>
         <div class="row"><label>Invert pitch / look</label><input type="checkbox" ${S.invertY ? 'checked' : ''} data-s="invertY"></div>`;
+      } else if (this.tab === 'world') {
+        const hh = S.hour, clock = String(Math.floor(hh)).padStart(2, '0') + ':' + String(Math.floor((hh % 1) * 60)).padStart(2, '0');
+        h += `<div class="row"><label>Time of day</label><input type="range" min="0" max="23.99" step="0.05" value="${S.hour}" data-s="hour"><output>${clock}</output></div>
+        <div class="row"><label>Time flow</label><div class="seg">${[['off', 'Frozen'], ['slow', 'Slow'], ['normal', 'Normal (24 min day)'], ['fast', 'Fast']].map(([v, n]) => `<button data-a="set" data-k="flow" data-v="${v}" class="${S.flow === v ? 'on' : ''}">${n}</button>`).join('')}</div></div>
+        <div class="row"><label>Weather</label><div class="seg">${WEATHER_IDS.map((v) => `<button data-a="set" data-k="weather" data-v="${v}" class="${S.weather === v ? 'on' : ''}">${v}</button>`).join('')}</div></div>
+        <p class="hint">In flight: <kbd>N</kbd> skips 3 hours, <kbd>B</kbd> cycles the weather, <kbd>L</kbd> toggles the landing light.</p>`;
       } else if (this.tab === 'graphics') {
         h += `<div class="row"><label>Renderer</label><div class="seg">${[['webgl', 'WebGL2 (stable)'], ['webgpu', 'WebGPU (experimental)']].map(([v, n]) => `<button data-a="set" data-k="renderer" data-v="${v}" class="${S.renderer === v ? 'on' : ''}">${n}</button>`).join('')}</div></div><p class="hint">Renderer changes apply after a page reload. Both request the high-performance GPU.</p>
         <div class="row"><label>Resolution scale</label><div class="seg">${[0.75, 1, 1.25, 1.5, 1.75, 2].map((v) => `<button data-a="set" data-k="pixelRatio" data-v="${v}" class="${S.pixelRatio === v ? 'on' : ''}">${v}×</button>`).join('')}</div></div>
@@ -73,6 +88,8 @@ export class Menu {
     else if (a === 'resume') this.h.resume();
     else if (a === 'quit') this.h.quit();
     else if (a === 'slots') { this.screen = 'slots'; this.render(); }
+    else if (a === 'planes') { this.screen = 'planes'; this.render(); }
+    else if (a === 'pick') { S.plane = k; this.store.save(); this.h.apply('plane'); this.screen = 'main'; this.render(); }
     else if (a === 'options') { this.screen = 'options'; this.render(); }
     else if (a === 'back') { this.cancelRebind(); this.screen = 'main'; this.render(); }
     else if (a === 'load') this.h.load(k);
@@ -86,7 +103,8 @@ export class Menu {
   change(e) {
     const t = e.target, key = t.dataset.s; if (!key) return; const S = this.store.settings;
     S[key] = t.type === 'checkbox' ? t.checked : parseFloat(t.value);
-    const o = t.parentElement.querySelector('output'); if (o) o.textContent = key === 'sens' ? S[key].toFixed(2) + '×' : Math.round(S[key] * 100) + '%';
+    const o = t.parentElement.querySelector('output');
+    if (o) o.textContent = key === 'sens' ? S[key].toFixed(2) + '×' : key === 'hour' ? String(Math.floor(S.hour)).padStart(2, '0') + ':' + String(Math.floor((S.hour % 1) * 60)).padStart(2, '0') : Math.round(S[key] * 100) + '%';
     this.store.save(); this.h.apply(key);
   }
 

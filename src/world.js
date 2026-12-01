@@ -45,8 +45,8 @@ function ridged(x, z, baseWave, minWave, maxOct) {
 
 // ---------------------------------------------------------------- places
 export const AIRFIELDS = [
-  { id: 'A', name: 'Skyhaven Field', x: 0, z: 0, heading: 0, len: 1300, wid: 36 },
-  { id: 'B', name: 'Cape Harbor Airstrip', x: 4300, z: -11200, heading: Math.PI / 3, len: 1100, wid: 32 },
+  { id: 'A', name: 'Skyhaven Field', x: 0, z: 0, heading: 0, len: 1800, wid: 36 },
+  { id: 'B', name: 'Cape Harbor Airstrip', x: 4300, z: -11200, heading: Math.PI / 3, len: 1500, wid: 32 },
 ];
 const A = AIRFIELDS[0], B = AIRFIELDS[1];
 

@@ -7,26 +7,38 @@ export const HAZE = new THREE.Color(0xa9c4dc);
 export class Sky {
   constructor(scene, camera) {
     this.camera = camera;
-    // gradient dome with a sun glow baked into vertex colours (no custom shaders needed -> WebGPU friendly)
-    const geo = new THREE.SphereGeometry(60000, 48, 32);
-    const p = geo.attributes.position, col = new Float32Array(p.count * 3);
-    const zen = new THREE.Color(0x2a62b0).convertSRGBToLinear(), hor = HAZE.clone().convertSRGBToLinear();
-    const sunC = new THREE.Color(0xfff1d0).convertSRGBToLinear(), tmp = new THREE.Color(), d = new THREE.Vector3();
-    for (let i = 0; i < p.count; i++) {
-      d.set(p.getX(i), p.getY(i), p.getZ(i)).normalize();
-      const t = Math.pow(Math.max(d.y, 0), 0.55);
-      tmp.copy(hor).lerp(zen, t);
-      const s = Math.max(d.dot(SUN_DIR), 0);
-      tmp.lerp(sunC, Math.pow(s, 24) * 0.55 + Math.pow(s, 600) * 0.9);
-      col.set([tmp.r, tmp.g, tmp.b], i * 3);
-    }
-    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    // gradient dome with the sun glow baked into vertex colours (no custom shaders -> WebGPU friendly); recoloured when the time/weather changes
+    const geo = new THREE.SphereGeometry(60000, 40, 28);
+    const p = geo.attributes.position; this.dirs = new Float32Array(p.count * 3);
+    const d = new THREE.Vector3();
+    for (let i = 0; i < p.count; i++) { d.set(p.getX(i), p.getY(i), p.getZ(i)).normalize(); this.dirs.set([d.x, d.y, d.z], i * 3); }
+    geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(p.count * 3), 3));
     this.dome = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false, toneMapped: false }));
     this.dome.renderOrder = -100; this.dome.frustumCulled = false;
     scene.add(this.dome);
+    // stars (fade in at night) and moon
+    const N = 900, sp = new Float32Array(N * 3), sc = new Float32Array(N * 3);
+    for (let i = 0; i < N; i++) { const u = Math.random() * 2 - 1, a = Math.random() * 6.283, r = Math.sqrt(1 - u * u), k = 0.6 + Math.random() * 0.4; sp.set([Math.cos(a) * r * 55000, Math.abs(u) * 55000, Math.sin(a) * r * 55000], i * 3); sc.set([k, k, k * (0.9 + Math.random() * 0.1)], i * 3); }
+    const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(sp, 3)); sg.setAttribute('color', new THREE.BufferAttribute(sc, 3));
+    this.stars = new THREE.Points(sg, new THREE.PointsMaterial({ size: 2.2, sizeAttenuation: false, vertexColors: true, transparent: true, opacity: 0, fog: false, depthWrite: false, toneMapped: false }));
+    this.stars.frustumCulled = false; this.stars.renderOrder = -99; scene.add(this.stars);
+    this.moon = new THREE.Mesh(new THREE.CircleGeometry(1700, 24), new THREE.MeshBasicMaterial({ color: 0xe9efff, fog: false, depthWrite: false, toneMapped: false, transparent: true })); this.moon.renderOrder = -98; this.moon.frustumCulled = false; scene.add(this.moon);
     this.clouds = new Clouds(scene);
+    this.recolor(SUN_DIR, new THREE.Color(0x2a62b0), HAZE.clone(), new THREE.Color(0xfff1d0), 1);
   }
-  update(camPos, t, camera) { this.dome.position.copy(camPos); this.clouds.update(camPos, t, camera); }
+  /** Rebuild the dome gradient for a sun direction and zenith/horizon colours (sRGB Colors). */
+  recolor(sunDir, zen, hor, sunC, glow) {
+    const col = this.dome.geometry.attributes.color, n = col.count, dr = this.dirs, tmp = new THREE.Color(), z = zen.clone().convertSRGBToLinear(), h = hor.clone().convertSRGBToLinear(), sc = sunC.clone().convertSRGBToLinear();
+    for (let i = 0; i < n; i++) {
+      const y = dr[i * 3 + 1], t = Math.pow(Math.max(y, 0), 0.55);
+      tmp.copy(h).lerp(z, t);
+      const s = Math.max(dr[i * 3] * sunDir.x + y * sunDir.y + dr[i * 3 + 2] * sunDir.z, 0);
+      tmp.lerp(sc, (Math.pow(s, 24) * 0.55 + Math.pow(s, 600) * 0.9) * glow);
+      col.setXYZ(i, tmp.r, tmp.g, tmp.b);
+    }
+    col.needsUpdate = true;
+  }
+  update(camPos, t, camera) { this.dome.position.copy(camPos); this.stars.position.copy(camPos); this.moon.position.copy(camPos).addScaledVector(this.moonDir || SUN_DIR, 50000); this.moon.quaternion.copy(camera.quaternion); this.clouds.update(camPos, t, camera); }
 }
 
 class Clouds {
@@ -50,6 +62,7 @@ class Clouds {
     scene.add(this.mesh);
     this.m = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.v = new THREE.Vector3(); this.sc = new THREE.Vector3();
     this.order = this.base.map((_, i) => i); this.frame = 0; this.pos = this.base.map(() => new THREE.Vector3());
+    this.coverage = 0.4; this.base.forEach((b, i) => { b.h = (i * 0.6180339) % 1; });
   }
   update(cam, t, camera) {
     const S = this.spread, wind = t * 6;
@@ -65,7 +78,7 @@ class Clouds {
     this.m.lookAt(new THREE.Vector3(), f, new THREE.Vector3(0, 1, 0)); this.q.setFromRotationMatrix(this.m);
     for (let k = 0; k < this.order.length; k++) {
       const b = this.base[this.order[k]];
-      this.sc.set(b.s, b.s * 0.55, 1);
+      const on = b.h < this.coverage ? 1 : 0; this.sc.set(b.s * on, b.s * 0.55 * on, 1);
       this.m.compose(this.pos[this.order[k]], this.q, this.sc);
       this.mesh.setMatrixAt(k, this.m);
     }

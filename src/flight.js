@@ -7,29 +7,74 @@ const G = 9.81;
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
-export const SPEC = {
+const V3 = (x, y, z) => new Vector3(x, y, z);
+const BASE = {
+  name: 'Skylark 172', desc: 'Friendly trainer. Stable, forgiving and easy to land.', stats: { speed: 2, agility: 3, ease: 5 },
+  engine: 'prop', pfactor: 0.35, thrustFall: 1e9, ab: 0,
   mass: 1100, S: 16.2, b: 11.0, c: 1.49,
   Ixx: 1825, Iyy: 2667, Izz: 1285, // pitch(x), yaw(y), roll(z) inertias
   CL0: 0.31, CLa: 4.6, aStall: 0.42, CD0: 0.031, K: 0.057,
   Cm0: 0.0, Cma: -0.89, Cmq: -18, Cmde: 0.95,
   Clp: -0.47, Clb: -0.089, Clda: 0.178,
   Cnb: 0.075, Cnr: -0.25, Cndr: 0.12, Cnda: 0.03, CYb: 0.31,
-  maxElev: 0.40, maxAil: 0.30, maxRud: 0.42,
+  maxElev: 0.40, maxAil: 0.30, maxRud: 0.42, slip: 500,
   thrustStatic: 5200, power: 240000,
   wheels: [ // contact points (bottom of tyre), spring k, damping c
-    { name: 'nose', p: new Vector3(0, -1.4, -1.95), k: 55000, c: 5500, steer: true },
-    { name: 'left', p: new Vector3(-1.1, -1.4, 0.25), k: 85000, c: 8000, brake: true },
-    { name: 'right', p: new Vector3(1.1, -1.4, 0.25), k: 85000, c: 8000, brake: true },
-    { name: 'tail', p: new Vector3(0, -0.45, 4.9), k: 140000, c: 18000, skid: true }, // tail-cone skid: scrapes instead of crashing
+    { name: 'nose', p: V3(0, -1.4, -1.95), k: 55000, c: 5500, steer: true },
+    { name: 'left', p: V3(-1.1, -1.4, 0.25), k: 85000, c: 8000, brake: true },
+    { name: 'right', p: V3(1.1, -1.4, 0.25), k: 85000, c: 8000, brake: true },
+    { name: 'tail', p: V3(0, -0.45, 4.9), k: 140000, c: 18000, skid: true }, // tail-cone skid: scrapes instead of crashing
   ],
-  hard: [ // anything touching the ground here is a crash
-    new Vector3(0, -0.2, -3.1),
-    new Vector3(-5.5, 0.7, 0.0), new Vector3(5.5, 0.7, 0.0), new Vector3(0, -0.75, 0.2),
-  ],
-  maxStroke: 0.42,
+  hard: [V3(0, -0.2, -3.1), V3(-5.5, 0.7, 0.0), V3(5.5, 0.7, 0.0), V3(0, -0.75, 0.2)], // touching the ground here = crash
+  maxStroke: 0.42, radius: 4.3, cgh: 1.4, spawnX: -110.5, body: [-3.4, 5.0, 0.8], exit: [-3.4, 1.0], camDist: 11.5, camH: 3.2,
+};
+export const SPECS = {
+  cessna: BASE,
+  stunt: {
+    ...BASE, name: 'Kestrel X', desc: 'Light aerobatic plane. Twitchy and powerful, happy upside down.', stats: { speed: 3, agility: 5, ease: 3 },
+    mass: 760, S: 10.5, b: 7.4, c: 1.45, Ixx: 650, Iyy: 900, Izz: 480, CL0: 0.0, CLa: 4.4, aStall: 0.46, CD0: 0.028, K: 0.06,
+    Cm0: 0.055, Cma: -1.0, Cmq: -16, Cmde: 1.1, maxElev: 0.45, Clp: -0.5, Clb: -0.05, Clda: 0.18, maxAil: 0.45, Cnb: 0.09, Cndr: 0.14, maxRud: 0.45,
+    thrustStatic: 4600, power: 210000,
+    wheels: [
+      { name: 'nose', p: V3(0, -1.25, -1.6), k: 45000, c: 4500, steer: true },
+      { name: 'left', p: V3(-1.0, -1.25, 0.2), k: 70000, c: 6500, brake: true },
+      { name: 'right', p: V3(1.0, -1.25, 0.2), k: 70000, c: 6500, brake: true },
+      { name: 'tail', p: V3(0, -0.4, 4.1), k: 110000, c: 14000, skid: true },
+    ],
+    hard: [V3(0, -0.1, -2.7), V3(-3.7, 0.5, 0), V3(3.7, 0.5, 0), V3(0, -0.6, 0.2)],
+    radius: 3.6, cgh: 1.25, spawnX: -111, body: [-2.8, 4.2, 0.8], exit: [-3.0, 1.0], camDist: 10, camH: 2.8,
+  },
+  jet: {
+    ...BASE, name: 'Vector F-9', desc: 'Fast jet with afterburner. Needs a long runway and a steady hand.', stats: { speed: 5, agility: 4, ease: 2 },
+    engine: 'jet', pfactor: 0, thrustStatic: 26000, ab: 0.5, thrustFall: 480, slip: 0,
+    mass: 4200, S: 20, b: 8.4, c: 2.7, Ixx: 16000, Iyy: 32000, Izz: 9000, CL0: 0.12, CLa: 3.9, aStall: 0.5, CD0: 0.021, K: 0.075,
+    Cm0: 0.02, Cma: -0.8, Cmq: -20, Cmde: 1.0, maxElev: 0.35, Clp: -0.45, Clb: -0.07, Clda: 0.10, maxAil: 0.35, Cnb: 0.09, Cnr: -0.3, Cndr: 0.10, Cnda: 0.02, maxRud: 0.3,
+    wheels: [
+      { name: 'nose', p: V3(0, -1.6, -4.2), k: 150000, c: 16000, steer: true },
+      { name: 'left', p: V3(-1.5, -1.6, 0.8), k: 300000, c: 30000, brake: true },
+      { name: 'right', p: V3(1.5, -1.6, 0.8), k: 300000, c: 30000, brake: true },
+      { name: 'tail', p: V3(0, -0.9, 6.4), k: 220000, c: 22000, skid: true },
+    ],
+    hard: [V3(0, 0, -6.8), V3(-4.2, 0, 1.5), V3(4.2, 0, 1.5), V3(0, -1.1, 0)], maxStroke: 0.45,
+    radius: 6, cgh: 1.6, spawnX: -108.5, body: [-6.4, 6.4, 1.2], exit: [-3.6, 1.0], camDist: 18, camH: 4.5,
+  },
+  vulture: {
+    ...BASE, name: 'Vulture Wingsuit', desc: 'Jet-powered winged suit. Takes off in a few steps, dives like a bird, twitches at a breath.', stats: { speed: 3, agility: 5, ease: 2 },
+    engine: 'wing', pfactor: 0, thrustStatic: 2700, thrustFall: 150, slip: 0,
+    mass: 220, S: 13, b: 9, c: 1.5, Ixx: 600, Iyy: 800, Izz: 380, CL0: 0.2, CLa: 4.8, aStall: 0.5, CD0: 0.04, K: 0.05,
+    Cm0: 0.0, Cma: -0.7, Cmq: -22, Cmde: 1.0, maxElev: 0.5, Clp: -0.55, Clb: -0.06, Clda: 0.22, maxAil: 0.5, Cnb: 0.07, Cnr: -0.3, Cndr: 0.12, maxRud: 0.4,
+    wheels: [
+      { name: 'claw', p: V3(0, -0.85, -0.9), k: 9000, c: 1500, brake: true, mu: 0.8, roll: 0.4 },
+      { name: 'left', p: V3(-0.4, -0.85, 0.8), k: 9000, c: 1500, brake: true, mu: 0.8, roll: 0.4 },
+      { name: 'right', p: V3(0.4, -0.85, 0.8), k: 9000, c: 1500, brake: true, mu: 0.8, roll: 0.4 },
+      { name: 'tail', p: V3(0, -0.5, 1.9), k: 12000, c: 2000, skid: true },
+    ],
+    hard: [V3(0, 0.1, -1.4), V3(-4.4, 0.3, 0.4), V3(4.4, 0.3, 0.4), V3(0, 0.45, 0.6)], maxStroke: 0.32,
+    radius: 3.2, cgh: 0.85, spawnX: -108, body: [-1.4, 1.9, 0.9], exit: [-2.4, 0.6], camDist: 8, camH: 2.2,
+  },
 };
 
-const _v = new Vector3(), _w = new Vector3(), _f = new Vector3(), _l = new Vector3(), _n = new Vector3();
+const _g = new Vector3(), _v = new Vector3(), _w = new Vector3(), _f = new Vector3(), _l = new Vector3(), _n = new Vector3();
 const _r = new Vector3(), _F = new Vector3(), _t = new Vector3(), _q = new Quaternion(), _qi = new Quaternion();
 
 export class Flight {
@@ -38,6 +83,7 @@ export class Flight {
     this.world = world;
     this.pos = new Vector3(); this.vel = new Vector3(); this.quat = new Quaternion();
     this.omega = new Vector3(); // body-frame angular rate (rad/s)
+    this.spec = SPECS.cessna; this.wind = new Vector3(); this.turb = 0; this._gt = Math.random() * 100; this.gust = new Vector3();
     this.reset(new Vector3(0, 100, 0), 0);
   }
 
@@ -52,7 +98,7 @@ export class Flight {
     this.holdPitch = null; this.touchdown = 0; this.gLoad = 1; this.rpm = 700;
     this.airspeed = 0; this.alpha = 0; this.beta = 0; this.bank = 0; this.pitch = 0; this.heading = yaw;
     this.agl = 0; this.vs = 0; this.groundSpeed = 0; this.shake = 0;
-    this._derive();
+    this._derive(); this.onGround = this.agl < this.spec.cgh + 0.25 && speed < 3;
   }
 
   _derive() {
@@ -66,6 +112,8 @@ export class Flight {
     this.groundSpeed = Math.hypot(this.vel.x, this.vel.z);
     this.agl = this.pos.y - this.world.height(this.pos.x, this.pos.z);
   }
+
+  setSpec(id) { this.spec = SPECS[id] || SPECS.cessna; }
 
   /** Restore a saved state (position, orientation, velocity). */
   restore(pos, quat, vel) { this.reset(pos, 0); this.quat.copy(quat); this.vel.copy(vel); this._derive(); }
@@ -81,10 +129,13 @@ export class Flight {
   }
 
   _sub(dt, input) {
-    const P = SPEC, q = this.quat;
+    const P = this.spec, q = this.quat;
     _qi.copy(q).invert();
-    // ---- body-frame air data
-    const vb = _v.copy(this.vel).applyQuaternion(_qi);
+    // ---- body-frame air data (relative to the moving air: wind + turbulence)
+    this._gt += dt; const gt = this._gt, tb = this.turb * 5;
+    this.gust.set(Math.sin(gt * 0.9 + 1) * Math.sin(gt * 0.37), Math.sin(gt * 1.3) * Math.sin(gt * 0.53 + 2) + 0.5 * Math.sin(gt * 2.9), Math.cos(gt * 0.7) * Math.sin(gt * 0.29)).multiplyScalar(tb);
+    const vrel = _g.copy(this.vel).sub(this.wind).sub(this.gust);
+    const vb = _v.copy(vrel).applyQuaternion(_qi);
     const V = vb.length();
     this.airspeed = V;
     const alpha = V > 2 ? Math.atan2(-vb.y, -vb.z) : 0;
@@ -142,7 +193,7 @@ export class Flight {
 
     _F.set(0, 0, 0);
     if (V > 1.5) {
-      const vhat = _w.copy(this.vel).multiplyScalar(1 / V);
+      const vhat = _w.copy(vrel).multiplyScalar(1 / V);
       const right = _r.set(1, 0, 0).applyQuaternion(q);
       const liftDir = _l.crossVectors(right, vhat);
       const ll = liftDir.length(); if (ll > 1e-4) liftDir.multiplyScalar(1 / ll);
@@ -152,21 +203,24 @@ export class Flight {
     }
     // thrust (propeller: constant power at speed, static-thrust capped)
     const dens = Math.pow(rho / 1.225, 0.8);
-    const T = (0.03 + 0.97 * this.throttle) * Math.min(P.thrustStatic, P.power / Math.max(V, 5)) * dens;
+    const th = this.throttle;
+    const T = P.engine === 'prop'
+      ? (0.03 + 0.97 * th) * Math.min(P.thrustStatic, P.power / Math.max(V, 5)) * dens
+      : (0.04 + 0.96 * th) * P.thrustStatic * Math.max(0.15, 1 - V / P.thrustFall) * (1 + P.ab * smooth(0.88, 1, th)) * dens; // jets: afterburner at the top of the throttle
     _f.set(0, 0, -1).applyQuaternion(q);
     _F.addScaledVector(_f, T);
     const aeroForceWorld = _F.clone();
 
     // ---- aerodynamic moments (body frame)
     const Vs = Math.max(V, 14);
-    const qc = 0.5 * rho * (V * V + 500 * this.throttle) ; // control effectiveness incl. prop wash
+    const qc = 0.5 * rho * (V * V + P.slip * this.throttle); // control effectiveness incl. prop wash
     const qS = qd * P.S, qcS = qc * P.S;
     const w = this.omega;
     const aEff = clamp(alpha, -0.7, 0.7);
     const Mx = qS * P.c * (P.Cm0 + P.Cma * aEff + P.Cmq * w.x * P.c / (2 * Vs) - 0.05 * this.flaps) + qcS * P.c * P.Cmde * this.elev * P.maxElev;
     const Mz = qS * P.b * (-P.Clb * beta + P.Clp * w.z * P.b / (2 * Vs)) - qcS * P.b * P.Clda * this.ail * P.maxAil;
     const My = qS * P.b * (-P.Cnb * beta + P.Cnr * w.y * P.b / (2 * Vs) + P.Cnda * this.ail * 0.4) - qcS * P.b * P.Cndr * this.rud * P.maxRud
-      + T * 0.35 * (1 - smooth(10, 45, V));   // P-factor / torque: yaws left on full-power takeoff
+      + T * P.pfactor * (1 - smooth(10, 45, V));   // P-factor / torque: yaws left on full-power takeoff
     const torque = _t.set(Mx, My, Mz);
 
     // ---- gravity
@@ -208,6 +262,7 @@ export class Flight {
       let mu = paved ? 0.9 : 0.55;
       let rolling = paved ? 0.018 : 0.075;
       if (wh.skid) { mu = 0.3; rolling = 0.3; }
+      if (wh.mu) mu = wh.mu; if (wh.roll) rolling = wh.roll;
       if (wh.brake) rolling += input.brake * 0.55;
       if (this.throttle < 0.12 && Math.abs(vf) < 1.2 && wh.brake && input.brake >= 0) rolling = Math.max(rolling, 0.8); // parking brake
       const Ff = -Math.tanh(vf / 0.6) * rolling * N;
@@ -238,7 +293,7 @@ export class Flight {
       _r.copy(wh.p).applyQuaternion(q);
       if (this.pos.y + _r.y < -0.2 && this.world.height(this.pos.x + _r.x, this.pos.z + _r.z) < 0) { this._crash('Ditched in the sea'); return; }
     }
-    const hit = this.world.collide ? this.world.collide(this.pos.x, this.pos.y - 1.4, this.pos.z, 4.3, this.pos.y + 2.5) : null;
+    const hit = this.world.collide ? this.world.collide(this.pos.x, this.pos.y - P.cgh, this.pos.z, P.radius, this.pos.y + 2.5) : null;
     if (hit) {
       const vin = -(this.vel.x * hit.nx + this.vel.z * hit.nz);
       if (hit.solid) { this._crash('Collided with a building'); return; }

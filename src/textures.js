@@ -90,14 +90,22 @@ export function corrugatedTexture(color = '#b9c1c9') {
   }, { repeat: true });
 }
 
+/** 4x4 windows per tile. Returns { tile, lit }: daytime colour map and a night emissive map with a random subset of windows lit. */
 export function windowTile() {
-  return canvasTex(64, 64, (g, w, h) => {
-    g.fillStyle = '#d7d3c8'; g.fillRect(0, 0, w, h);
-    const lit = Math.random();
-    g.fillStyle = '#27384d'; g.fillRect(10, 12, 44, 40);
-    const gr = g.createLinearGradient(0, 12, 0, 52); gr.addColorStop(0, 'rgba(150,190,225,0.55)'); gr.addColorStop(1, 'rgba(20,30,50,0)'); g.fillStyle = gr; g.fillRect(10, 12, 44, 40);
-    g.fillStyle = '#9a968c'; g.fillRect(0, 0, w, 6); g.fillRect(31, 12, 2, 40);
-  }, { repeat: true, aniso: 4 });
+  const lit = [];
+  for (let i = 0; i < 16; i++) lit.push(Math.random() < 0.55);
+  const draw = (night) => (g, w, h) => {
+    g.fillStyle = night ? '#000' : '#d7d3c8'; g.fillRect(0, 0, w, h);
+    const cw = w / 4, ch = h / 4;
+    for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) {
+      const x = i * cw + cw * 0.16, y = j * ch + ch * 0.18, ww = cw * 0.68, hh = ch * 0.62;
+      if (night) { if (lit[j * 4 + i]) { g.fillStyle = Math.random() < 0.5 ? '#ffd88a' : '#fff1c4'; g.fillRect(x, y, ww, hh); } continue; }
+      g.fillStyle = '#27384d'; g.fillRect(x, y, ww, hh);
+      const gr = g.createLinearGradient(0, y, 0, y + hh); gr.addColorStop(0, 'rgba(150,190,225,0.55)'); gr.addColorStop(1, 'rgba(20,30,50,0)'); g.fillStyle = gr; g.fillRect(x, y, ww, hh);
+      g.fillStyle = '#9a968c'; g.fillRect(i * cw, j * ch, cw, ch * 0.09);
+    }
+  };
+  return { tile: canvasTex(256, 256, draw(false), { repeat: true, aniso: 4 }), lit: canvasTex(256, 256, draw(true), { repeat: true, aniso: 4 }) };
 }
 
 /** Street grid tile (one city block cell, alpha-cut). */

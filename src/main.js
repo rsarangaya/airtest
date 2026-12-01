@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import * as W from './world.js';
-import { Flight } from './flight.js';
+import { Flight, SPECS } from './flight.js';
 import { Terrain, Water } from './terrain.js';
 import { Sky, SUN_DIR, HAZE } from './sky.js';
 import { Forest, Cities } from './scenery.js';
 import { Airfields } from './airfield.js';
-import { Plane } from './plane.js';
+import { Plane, Aircraft, AIRCRAFT } from './plane.js';
+import { Vulture } from './vulture.js';
+import { Atmosphere, WEATHER_IDS } from './atmosphere.js';
 import { createCharacter } from './character.js';
 import { Input } from './input.js';
 import { Hud } from './hud.js';
@@ -15,7 +17,7 @@ import { store } from './settings.js';
 import { Menu } from './menu.js';
 
 const $ = (id) => document.getElementById(id);
-const clamp = W.clamp, TAU = Math.PI * 2, WORLD_UP = new THREE.Vector3(0, 1, 0);
+const ZERO = new THREE.Vector3(), clamp = W.clamp, TAU = Math.PI * 2, WORLD_UP = new THREE.Vector3(0, 1, 0);
 const params = new URLSearchParams(location.search);
 let menu = null;
 const setStatus = (t, p) => { if (menu) menu.setLoading(t, p || 0); else { const m = $('menu'); if (m) m.innerHTML = `<h1>Romeo's Super Flyer <span>WOWZAH 35</span></h1><p class="sub">${t}</p>`; } };
@@ -48,7 +50,7 @@ async function boot() {
   addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
 
   // ------------------------------------------------------------------ lighting
-  scene.add(new THREE.HemisphereLight(0xbcd6ff, 0x6b6a52, 1.35));
+  const hemi = new THREE.HemisphereLight(0xbcd6ff, 0x6b6a52, 1.35); scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xfff0d8, 3.4);
   sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.04;
   scene.add(sun, sun.target);
@@ -66,23 +68,35 @@ async function boot() {
     collide: (x, yb, z, r, yt) => airfields.collide(x, yb, z, r) || cities.collide(x, yb, z, r, yt),
   };
   const hud = new Hud(); const input = new Input(canvas); const sound = new Sound();
-  const plane = new Plane(); scene.add(plane.root);
+  // aircraft models are built lazily the first time a plane is chosen
+  const models = {}; let plane = null;
+  const makeModel = (id) => models[id] || (models[id] = (() => { const m = id === 'cessna' ? new Plane() : id === 'vulture' ? new Vulture() : new Aircraft(AIRCRAFT[id], SPECS[id]); scene.add(m.root); return m; })());
   const flight = new Flight(physWorld);
+  const atmo = new Atmosphere({ scene, sky, sun, hemi, cities, onThunder: () => sound.thump(3) });
+  atmo.setHour(cfg.hour); atmo.flow = cfg.flow; atmo.setWeather(cfg.weather);
+  const lamp = new THREE.SpotLight(0xfff0d0, 0, 800, 0.3, 0.6, 1.1); scene.add(lamp, lamp.target); // landing light
+  function setPlane(id) {
+    if (!SPECS[id]) id = 'cessna';
+    if (plane) plane.root.visible = false;
+    cfg.plane = id; flight.setSpec(id); plane = makeModel(id); plane.root.visible = true;
+  }
+  setPlane(cfg.plane);
   const player = createCharacter(); scene.add(player.group);
 
   // ------------------------------------------------------------------ game state
   const S = {
     mode: 'foot', cockpit: false, assist: cfg.assist | 0, flapsSet: 0, throttle: 0, started: false, paused: true, muted: false,
-    dest: B, airTime: 0, wasGround: true, landedMsg: false, crashT: 0, t: 0, stillT: 0,
+    dest: B, light: true, clockT: 0, airTime: 0, wasGround: true, landedMsg: false, crashT: 0, t: 0, stillT: 0,
     foot: { pos: new THREE.Vector3(), speed: 0, face: 0, camYaw: Math.PI / 2, camPitch: 0.25, dist: 4.4, vel: new THREE.Vector3() },
     look: { yaw: 0, pitch: 0, idle: 0 },
     cam: { pos: new THREE.Vector3(), fwd: new THREE.Vector3(0, 0, -1), up: new THREE.Vector3(0, 1, 0), init: false, fov: 62 },
     heading: 0,
   };
-  const HANGAR_PLANE = new THREE.Vector3(-110.5, A.alt + 1.33, 395);
+  const hangarPos = () => new THREE.Vector3(flight.spec.spawnX, A.alt + flight.spec.cgh - 0.07, 395);
+  const cgh = () => flight.spec.cgh - 0.07;
 
   function respawn() {
-    flight.reset(HANGAR_PLANE.clone(), Math.PI / 2);
+    flight.reset(hangarPos(), Math.PI / 2);
     S.flapsSet = 0; S.throttle = 0; S.mode = 'foot'; S.airTime = 0; S.wasGround = true; S.landedMsg = false; S.crashT = 0; S.dest = B;
     S.foot.pos.set(-110, A.alt, 395 + 7.8); S.foot.face = Math.PI; S.foot.camYaw = Math.PI * 0.62; S.foot.camPitch = 0.2; S.foot.speed = 0;
     hud.setMessage(''); hud.showFlight(false); resetWorld(); setMode('foot');
@@ -98,8 +112,8 @@ async function boot() {
   }
   function teleport(n) {
     const fwdB = B.fwd;
-    if (n === 1) { flight.reset(new THREE.Vector3(0, A.alt + 1.33, 600), 0); S.dest = B; }
-    else if (n === 2) { const u = -(B.len / 2 - 60); flight.reset(new THREE.Vector3(B.x + fwdB[0] * u, B.alt + 1.33, B.z + fwdB[1] * u), B.heading); S.dest = A; }
+    if (n === 1) { flight.reset(new THREE.Vector3(0, A.alt + cgh(), A.len / 2 - 80), 0); S.dest = B; }
+    else if (n === 2) { const u = -(B.len / 2 - 60); flight.reset(new THREE.Vector3(B.x + fwdB[0] * u, B.alt + cgh(), B.z + fwdB[1] * u), B.heading); S.dest = A; }
     else { const u = -3300; flight.reset(new THREE.Vector3(B.x + fwdB[0] * u, B.alt + 300, B.z + fwdB[1] * u), B.heading, 38); S.dest = B; flight.flaps = 0.33; S.flapsSet = 1 / 3; S.throttle = 0.3; }
     flight.throttle = S.throttle; S.crashT = 0; S.airTime = n === 3 ? 10 : 0; S.wasGround = n !== 3; S.landedMsg = false; S.cam.init = false;
     hud.setMessage(''); resetWorld(); setMode('flight');
@@ -109,7 +123,11 @@ async function boot() {
   // ------------------------------------------------------------------ settings, saves, menu
   const ctl = { pitch: 0, roll: 0, yaw: 0 }; // keyboard axes are ramped so a tap is a nudge and a hold is a full pull
   const stats = store.data.stats;
-  function applySettings() {
+  function applySettings(key) {
+    if (key === 'plane') { setPlane(cfg.plane); respawn(); hud.toast(flight.spec.name + ' ready in the hangar', 2200); return; }
+    if (key === 'hour') { atmo.setHour(cfg.hour); return; }
+    if (key === 'flow') { atmo.flow = cfg.flow; return; }
+    if (key === 'weather') { atmo.setWeather(cfg.weather); return; }
     input.setBindings(cfg.keys);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, parseFloat(params.get('pr') || cfg.pixelRatio)));
     renderer.setSize(innerWidth, innerHeight, false);
@@ -122,10 +140,12 @@ async function boot() {
     const near = nearestField(S.mode === 'flight' ? flight.pos : S.foot.pos);
     const label = S.mode === 'foot' ? `On foot at ${near.name}` : flight.onGround ? `Parked at ${near.name}` : `Flying — ${Math.round(flight.pos.y * 3.281)} ft near ${near.name}`;
     const f = flight;
-    return { t: Date.now(), label, mode: S.mode, throttle: S.throttle, flaps: S.flapsSet, dest: S.dest.id, plane: { pos: f.pos.toArray(), quat: f.quat.toArray(), vel: f.vel.toArray() }, foot: { x: S.foot.pos.x, z: S.foot.pos.z, face: S.foot.face, yaw: S.foot.camYaw } };
+    return { t: Date.now(), label, mode: S.mode, throttle: S.throttle, flaps: S.flapsSet, dest: S.dest.id, planeId: cfg.plane, hour: atmo.hour, weather: atmo.weather, plane: { pos: f.pos.toArray(), quat: f.quat.toArray(), vel: f.vel.toArray() }, foot: { x: S.foot.pos.x, z: S.foot.pos.z, face: S.foot.face, yaw: S.foot.camYaw } };
   }
   function applySave(s) {
     if (!s) return;
+    if (s.planeId && s.planeId !== cfg.plane) setPlane(s.planeId);
+    if (s.hour !== undefined) { atmo.setHour(s.hour); cfg.hour = s.hour; atmo.setWeather(s.weather || 'clear'); cfg.weather = atmo.weather; }
     const p = s.plane; flight.restore(new THREE.Vector3(...p.pos), new THREE.Quaternion(...p.quat), new THREE.Vector3(...p.vel));
     S.throttle = s.throttle; flight.throttle = s.throttle; S.flapsSet = s.flaps; flight.flaps = s.flaps; S.dest = s.dest === 'A' ? A : B;
     S.foot.pos.set(s.foot.x, W.height(s.foot.x, s.foot.z), s.foot.z); S.foot.face = s.foot.face; S.foot.camYaw = s.foot.yaw; S.foot.vel.set(0, 0, 0);
@@ -141,7 +161,7 @@ async function boot() {
       save: (k) => { if (flight.crashed) return; store.data.saves[k] = getSave(); persist(); hud.toast('Game saved', 1400); },
       resume: startPlaying,
       quit: () => { persist(); S.started = false; S.paused = true; document.body.classList.remove('playing'); respawn(); menu.show('title'); },
-      apply: () => applySettings(),
+      apply: (k) => applySettings(k), clockText: () => atmo.clock,
     },
   });
   addEventListener('beforeunload', persist);
@@ -176,6 +196,9 @@ async function boot() {
     if (input.hitA('mute')) { S.muted = !S.muted; sound.setMuted(S.muted); hud.toast(S.muted ? 'Sound off' : 'Sound on', 1200); }
     if (input.hitA('respawn')) respawn();
     for (const k of [1, 2, 3]) if (input.hit('Digit' + k)) teleport(k);
+    if (input.hitA('light')) { S.light = !S.light; hud.toast(S.light ? 'Landing light on' : 'Landing light off', 1200); }
+    if (input.hitA('timeSkip')) { atmo.setHour(atmo.hour + 3); cfg.hour = atmo.hour; hud.toast('Time ' + atmo.clock, 1400); }
+    if (input.hitA('weather')) { const i = (WEATHER_IDS.indexOf(atmo.weather) + 1) % WEATHER_IDS.length; atmo.setWeather(WEATHER_IDS[i]); cfg.weather = WEATHER_IDS[i]; hud.toast('Weather: ' + WEATHER_IDS[i], 1600); }
     if (input.hitA('view')) { S.cockpit = !S.cockpit; if (S.mode === 'flight') plane.setPilotVisible(!S.cockpit); }
 
     // mouse look
@@ -224,7 +247,7 @@ async function boot() {
 
     // enter plane
     const dPlane = _v.copy(F.pos).sub(flight.pos).setY(0).length();
-    const canEnter = dPlane < 6.2 && !flight.crashed;
+    const canEnter = dPlane < Math.max(6.2, flight.spec.radius + 2) && !flight.crashed;
     hud.setPrompt(canEnter ? 'Press F to board' : '');
     if (canEnter && input.hitA('interact')) {
       S.mode = 'flight'; setMode('flight'); S.cam.init = false; hud.setPrompt('');
@@ -252,7 +275,7 @@ async function boot() {
   function collidePlane(F) {
     _q.copy(flight.quat).invert();
     _v.set(F.pos.x - flight.pos.x, 0, F.pos.z - flight.pos.z).applyQuaternion(_q);
-    const zc = clamp(_v.z, -3.4, 5.0), dx = _v.x, dz = _v.z - zc, d = Math.hypot(dx, dz), R = 0.8 + 0.4;
+    const bd = flight.spec.body, zc = clamp(_v.z, bd[0], bd[1]), dx = _v.x, dz = _v.z - zc, d = Math.hypot(dx, dz), R = bd[2] + 0.4;
     if (d < R && Math.abs(F.pos.y - flight.pos.y) < 3) {
       const nx = d > 1e-4 ? dx / d : 1, nz = d > 1e-4 ? dz / d : 0;
       _v2.set(nx * (R - d), 0, nz * (R - d)).applyQuaternion(flight.quat); F.pos.x += _v2.x; F.pos.z += _v2.z;
@@ -295,7 +318,7 @@ async function boot() {
     const canExit = flight.onGround && flight.groundSpeed < 2.5 && !flight.crashed;
     hud.setPrompt(canExit ? 'Press F to get out' : '');
     if (canExit && input.hitA('interact')) {
-      _v.set(-3.4, 0, 1.0).applyQuaternion(flight.quat); S.foot.pos.set(flight.pos.x + _v.x, 0, flight.pos.z + _v.z); S.foot.pos.y = W.height(S.foot.pos.x, S.foot.pos.z);
+      _v.set(flight.spec.exit[0], 0, flight.spec.exit[1]).applyQuaternion(flight.quat); S.foot.pos.set(flight.pos.x + _v.x, 0, flight.pos.z + _v.z); S.foot.pos.y = W.height(S.foot.pos.x, S.foot.pos.z);
       S.foot.face = flight.heading - Math.PI / 2; S.foot.camYaw = flight.heading + Math.PI / 2 + 0.4; S.foot.camPitch = 0.2; S.foot.vel.set(0, 0, 0); S.foot.speed = 0;
       S.cam.init = false; setMode('foot'); hud.setPrompt(''); hud.setMessage('');
       $('nav').innerHTML = `<b>${(W.AIRFIELDS.find((a) => Math.hypot(a.x - flight.pos.x, a.z - flight.pos.z) < 800) || { name: 'On foot' }).name}</b><span>Press <kbd>F</kbd> near the plane to board again</span>`;
@@ -310,7 +333,7 @@ async function boot() {
     hud.setMessage(`CRASHED<small>${flight.crashed} — respawning (or press Backspace)</small>`, 'bad');
     el_msg_html();
     plane.root.visible = false;
-    fx.explode(flight.pos, 1.7);
+    fx.explode(flight.pos, 0.9 + 0.8 * Math.cbrt(flight.spec.mass / 1100));
     S.boom = 1; sound.thump(9);
   }
   function el_msg_html() { $('msg').innerHTML = `CRASHED<small>${flight.crashed} — respawning, or press Backspace</small>`; }
@@ -338,7 +361,7 @@ async function boot() {
       // free-look orbit
       const yaw = S.look.yaw, pit = S.look.pitch;
       const pull = f.crashed ? Math.min(170, S.crashT * 40) : 0; // after a crash the camera pulls back to show the aftermath
-      const dist = 11.5 + speed * 0.025 + pull, h = 3.2 + pull * 0.3;
+      const dist = flight.spec.camDist + speed * 0.025 + pull, h = flight.spec.camH + pull * 0.3;
       const back = C.fwd.clone().multiplyScalar(-Math.cos(yaw) * Math.cos(pit)).addScaledVector(right, -Math.sin(yaw) * Math.cos(pit)).addScaledVector(up, Math.sin(pit) * 0.9);
       const desired = f.pos.clone().addScaledVector(back, dist).addScaledVector(up, h * Math.cos(pit));
       const gh = W.height(desired.x, desired.z) + 1.8; if (desired.y < gh) desired.y = gh;
@@ -370,19 +393,25 @@ async function boot() {
     forest.update(cp.x, cp.y, cp.z, Math.max(0, cp.y - W.height(cp.x, cp.z)));
     water.update(cp.x, cp.z, S.t);
     sky.update(cp, S.t, camera);
+    atmo.update(S.paused ? 0 : dt, cp, flying ? flight.vel : ZERO);
+    flight.wind.copy(atmo.wind); flight.turb = atmo.turb;
+    const lampOn = flying && S.light && atmo.night > 0.05 && !flight.crashed;
+    lamp.intensity = lampOn ? 14000 * atmo.night : 0;
+    if (lampOn) { lamp.position.copy(plane.root.localToWorld(_v.set(0, -0.3, -2.5))); lamp.target.position.copy(plane.root.localToWorld(_v2.set(0, -6, -70))); }
+    if (S.t - S.clockT > 1) { S.clockT = S.t; cfg.hour = atmo.hour; $('help').textContent = `${atmo.clock} · ${atmo.weather} · H / Esc — menu`; }
     // sun + shadows follow the action
-    sun.target.position.copy(focus); sun.position.copy(focus).addScaledVector(SUN_DIR, 400);
+    sun.target.position.copy(focus); sun.position.copy(focus).addScaledVector(atmo.sun.userData.dir || SUN_DIR, 400);
     sun.target.updateMatrixWorld();
     // HUD + audio
     hud.update(dt, { mode: S.mode, flight, pos: flying ? flight.pos : S.foot.pos, agl, heading: S.heading, dt, dest: S.dest, flapsSet: S.flapsSet, assist: S.assist });
-    sound.update({ inPlane: flying, rpm: flight.rpm, throttle: flight.throttle, airspeed: flight.airspeed, onGround: flight.onGround, groundSpeed: flight.groundSpeed, stallWarn: flight.stallWarn, crashed: !!flight.crashed, dist: S.foot.pos.distanceTo(flight.pos) });
+    sound.update({ kind: flight.spec.engine, rain: atmo.cur.rain, inPlane: flying, rpm: flight.rpm, throttle: flight.throttle, airspeed: flight.airspeed, onGround: flight.onGround, groundSpeed: flight.groundSpeed, stallWarn: flight.stallWarn, crashed: !!flight.crashed, dist: S.foot.pos.distanceTo(flight.pos) });
     renderer.render(scene, camera);
     // fps probe for the console
     fpsAcc += dt; fpsN++; if (fpsAcc > 2) { window.__fps = Math.round(fpsN / fpsAcc); fpsAcc = 0; fpsN = 0; }
   }
 
   renderer.setAnimationLoop(frame);
-  window.__game = { S, flight, plane, camera, scene, terrain, renderer, teleport, hud, respawn, input, resume: () => { S.started = true; S.paused = false; $('overlay').style.display = 'none'; } };
+  window.__game = { cfg, atmo, applySettings, S, flight, get plane() { return plane; }, camera, scene, terrain, renderer, teleport, hud, respawn, input, resume: () => { S.started = true; S.paused = false; $('overlay').style.display = 'none'; document.body.classList.add('playing'); } };
 }
 
 const fail = (e) => { console.error(e); $('overlay').style.display = 'flex'; setStatus('Error: ' + (e && e.message ? e.message : e) + ' — try adding ?gl to the URL', 0); };

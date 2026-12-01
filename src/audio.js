@@ -24,16 +24,18 @@ export class Sound {
   }
   setVolume(v) { this.vol = v; if (this.master && !this.muted) this.master.gain.value = v; }
   setMuted(m) { this.muted = m; if (this.master) this.master.gain.value = m ? 0 : (this.vol ?? 0.6); }
-  update({ inPlane, rpm, throttle, airspeed, onGround, groundSpeed, stallWarn, crashed, dist }) {
+  update({ kind, rain, inPlane, rpm, throttle, airspeed, onGround, groundSpeed, stallWarn, crashed, dist }) {
     if (!this.ctx) return; const c = this.ctx, t = c.currentTime, k = 0.06;
     const att = inPlane ? 1 : Math.max(0, 1 - dist / 220);
     const eng = crashed ? 0 : 1;
-    const f = (rpm / 60) * 2; // 4-cyl 4-stroke firing frequency
+    let f = (rpm / 60) * 2, lpf = 500 + throttle * 900, gain = 0.12 + throttle * 0.16, nz = 0.02 + throttle * 0.07; // 4-cyl 4-stroke firing frequency
+    if (kind === 'jet') { f = 70 + throttle * 50; lpf = 900 + throttle * 3500; gain = 0.14 + throttle * 0.2; nz = 0.08 + throttle * 0.2; }
+    else if (kind === 'wing') { f = 200 + throttle * 260; lpf = 1500 + throttle * 2000; gain = 0.08 + throttle * 0.1; nz = 0.05 + throttle * 0.1; }
     this.eng.o[0].frequency.setTargetAtTime(f, t, k); this.eng.o[1].frequency.setTargetAtTime(f * 1.008, t, k); this.eng.o[2].frequency.setTargetAtTime(f * 0.5, t, k);
-    this.eng.lp.frequency.setTargetAtTime(500 + throttle * 900, t, k);
-    this.eng.g.gain.setTargetAtTime((0.12 + throttle * 0.16) * att * eng, t, k);
-    this.prop.fl.frequency.setTargetAtTime(250 + rpm * 0.3, t, k); this.prop.g.gain.setTargetAtTime((0.02 + throttle * 0.07) * att * eng, t, k);
-    this.wind.fl.frequency.setTargetAtTime(500 + airspeed * 25, t, k); this.wind.g.gain.setTargetAtTime(inPlane ? Math.min(0.28, (airspeed / 90) ** 2 * 0.3) : 0, t, k);
+    this.eng.lp.frequency.setTargetAtTime(lpf, t, k);
+    this.eng.g.gain.setTargetAtTime(gain * att * eng, t, k);
+    this.prop.fl.frequency.setTargetAtTime(250 + rpm * 0.3, t, k); this.prop.g.gain.setTargetAtTime(nz * att * eng, t, k);
+    this.wind.fl.frequency.setTargetAtTime(500 + airspeed * 25, t, k); this.wind.g.gain.setTargetAtTime(Math.min(0.4, (inPlane ? Math.min(0.28, (airspeed / 90) ** 2 * 0.3) : 0) + (rain || 0) * 0.16), t, k);
     this.roll.g.gain.setTargetAtTime(inPlane && onGround ? Math.min(0.25, groundSpeed / 60) : 0, t, k);
     const warn = stallWarn && !crashed && inPlane && (Math.floor(t * 4) % 2 === 0);
     this.hornG.gain.setTargetAtTime(warn ? 0.08 : 0, t, 0.01);

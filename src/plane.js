@@ -6,7 +6,7 @@ import { createCharacter } from './character.js';
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 /** Lofted NACA-style wing panel along +X. LE at z = zLE(s). */
-function wingGeometry({ span, rootChord, tipChord, thick = 0.12, sweep = 0.0, dihedral = 0.0, zOff = 0, yOff = 0, n = 6, side = 1 }) {
+export function wingGeometry({ span, rootChord, tipChord, thick = 0.12, sweep = 0.0, dihedral = 0.0, zOff = 0, yOff = 0, n = 6, side = 1 }) {
   const pts = 14, prof = [];
   for (let i = 0; i <= pts; i++) { const x = 0.5 - 0.5 * Math.cos((i / pts) * Math.PI); const yt = 5 * thick * (0.2969 * Math.sqrt(x) - 0.126 * x - 0.3516 * x * x + 0.2843 * x ** 3 - 0.1036 * x ** 4); prof.push([x, yt, 0.02 * Math.sin(x * Math.PI)]); }
   const ring = []; for (let i = 0; i <= pts; i++) ring.push([prof[i][0], prof[i][2] + prof[i][1]]); for (let i = pts - 1; i > 0; i--) ring.push([prof[i][0], prof[i][2] - prof[i][1]]);
@@ -170,3 +170,104 @@ export class Plane {
     this.pilot.update(dt, 0); this.setPilotVisible(!cockpit);
   }
 }
+
+
+// ---------------------------------------------------------------------------------------------------
+// Generic config-driven aircraft (used for the aerobatic plane and the jet). Same API as Plane.
+export class Aircraft {
+  constructor(cfg, spec) {
+    this.cfg = cfg; this.spec = spec; this.root = new THREE.Group(); this.body = new THREE.Group(); this.root.add(this.body); const B = this.body;
+    const mat = (c, r = 0.35, m = 0.3, extra = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: r, metalness: m, ...extra });
+    const main = mat(cfg.main), accent = mat(cfg.accent, 0.4, 0.3, { side: THREE.DoubleSide }), dark = mat(0x25272c, 0.55, 0.5), rubber = mat(0x131416, 0.95, 0), steel = mat(0x9aa0a8, 0.35, 0.9);
+    const mainD = mat(cfg.main, 0.35, 0.3, { side: THREE.DoubleSide });
+    const glass = new THREE.MeshStandardMaterial({ color: 0x15263a, roughness: 0.04, metalness: 0.85, transparent: true, opacity: 0.8 });
+    const add = (geo, m, x = 0, y = 0, z = 0, parent = B) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; parent.add(o); return o; };
+    // fuselage
+    const fg = new THREE.LatheGeometry(cfg.fus.map(([r, y]) => new THREE.Vector2(r, y)), 24); fg.rotateX(-Math.PI / 2); fg.scale(cfg.fusX || 1, cfg.fusY || 1, 1); add(fg, main);
+    for (const c of cfg.canopies || []) { const o = add(new THREE.SphereGeometry(1, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), glass, c.p[0], c.p[1], c.p[2]); o.scale.set(...c.s); o.castShadow = false; }
+    for (const e of cfg.extras || []) { const o = add(new THREE.BoxGeometry(...e.s), e.dark ? dark : e.accent ? accent : main, ...e.p); if (e.r) o.rotation.set(...e.r); }
+    // wings
+    this.wings = [-1, 1].map((side) => {
+      const w = cfg.wing, g = new THREE.Group(); g.position.set(0, w.y, w.z); B.add(g);
+      const m = new THREE.Mesh(wingGeometry({ span: w.span, rootChord: w.rootChord, tipChord: w.tipChord, thick: w.thick, sweep: w.sweep, dihedral: w.dihedral || 0, side, n: 6 }), mainD); m.castShadow = m.receiveShadow = true; g.add(m);
+      const surf = (x0, x1, chord, mm) => { const len = x1 - x0, s = (x0 + len / 2) / w.span, pv = new THREE.Group(), cr = w.rootChord + (w.tipChord - w.rootChord) * s;
+        pv.position.set(side * (x0 + len / 2), s * w.span * (w.dihedral || 0), -0.25 * w.rootChord + s * w.span * w.sweep + cr * 0.74); const b = new THREE.Mesh(new THREE.BoxGeometry(len, 0.04, chord), mm); b.position.z = chord / 2 - 0.02; b.castShadow = true; pv.add(b); g.add(pv); return pv; };
+      return { flap: surf(w.span * 0.12, w.span * 0.5, w.tipChord * 0.34, mainD), ail: surf(w.span * 0.55, w.span * 0.93, w.tipChord * 0.32, accent) };
+    });
+    // tail
+    const t = cfg.tail; this.stab = [];
+    for (const side of [-1, 1]) { const g = new THREE.Group(); g.position.set(0, t.y, t.z); const m = new THREE.Mesh(wingGeometry({ span: t.span, rootChord: t.rootChord, tipChord: t.tipChord, thick: 0.08, sweep: t.sweep, side, n: 3 }), mainD); m.castShadow = true; g.add(m); B.add(g); this.stab.push(g); }
+    const f = cfg.fin; const fin = new THREE.Mesh(wingGeometry({ span: f.span, rootChord: f.rootChord, tipChord: f.tipChord, thick: 0.08, sweep: f.sweep, side: 1, n: 4 }), accent); fin.geometry.rotateZ(Math.PI / 2); fin.position.set(0, f.y, f.z); fin.castShadow = true; B.add(fin);
+    this.rudder = new THREE.Group(); this.rudder.position.set(0, f.y + f.span * 0.5, f.z + f.sweep * f.span * 0.5 + f.rootChord * 0.55); const rm = new THREE.Mesh(new THREE.BoxGeometry(0.04, f.span * 0.85, f.rootChord * 0.3), mainD); rm.position.set(0, 0, 0.08); this.rudder.add(rm); B.add(this.rudder);
+    // gear
+    this.wheels = []; this.gear = new THREE.Group(); B.add(this.gear);
+    spec.wheels.slice(0, 3).forEach((wp, i) => {
+      const grp = new THREE.Group(); grp.position.copy(wp.p).add(new THREE.Vector3(0, cfg.wr, 0)); this.gear.add(grp);
+      const steer = new THREE.Group(); grp.add(steer);
+      const tire = new THREE.Mesh(new THREE.CylinderGeometry(cfg.wr, cfg.wr, cfg.ww, 18), rubber); tire.rotation.z = Math.PI / 2; tire.castShadow = true; steer.add(tire);
+      const hub = new THREE.Mesh(new THREE.CylinderGeometry(cfg.wr * 0.55, cfg.wr * 0.55, cfg.ww + 0.01, 10), steel); hub.rotation.z = Math.PI / 2; steer.add(hub);
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 1, 8), steel); leg.scale.y = cfg.legH; leg.position.y = cfg.legH / 2; steer.add(leg);
+      this.wheels.push({ grp, steer: i === 0 ? steer : null, spin: [tire, hub], base: grp.position.y });
+    });
+    // engine
+    if (cfg.engine === 'prop') {
+      const prop = new THREE.Group(); prop.position.set(0, 0, cfg.propZ); B.add(prop); this.prop = prop; this.blades = new THREE.Group(); prop.add(this.blades);
+      for (let i = 0; i < 3; i++) { const b = new THREE.Group(); b.rotation.z = i * Math.PI * 2 / 3; const bm = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.0, 0.025), dark); bm.position.y = 0.55; bm.rotation.y = 0.35; bm.castShadow = true; b.add(bm); this.blades.add(b); }
+      add(new THREE.ConeGeometry(0.2, 0.5, 18), accent, 0, 0, cfg.propZ - 0.2).geometry.rotateX(-Math.PI / 2);
+      this.disc = new THREE.Mesh(new THREE.CircleGeometry(1.1, 28), new THREE.MeshBasicMaterial({ color: 0xaab0b8, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false })); prop.add(this.disc);
+    } else { // jet: nozzle + afterburner flame
+      add(new THREE.CylinderGeometry(0.62, 0.5, 0.9, 16, 1, true), dark, 0, 0, cfg.nozzleZ).geometry.rotateX(Math.PI / 2);
+      this.flame = new THREE.Mesh(new THREE.ConeGeometry(0.5, 4.5, 14, 1, true), new THREE.MeshBasicMaterial({ color: 0xff9a3a, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
+      this.flame.geometry.rotateX(Math.PI / 2); this.flame.geometry.translate(0, 0, 2.25); this.flame.position.set(0, 0, cfg.nozzleZ + 0.4); B.add(this.flame);
+      this.core = new THREE.Mesh(new THREE.ConeGeometry(0.28, 2.8, 12, 1, true), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); this.core.geometry.rotateX(Math.PI / 2); this.core.geometry.translate(0, 0, 1.4); this.core.position.copy(this.flame.position); B.add(this.core);
+    }
+    const nav = (c, x, y, z) => { const m = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), new THREE.MeshBasicMaterial({ color: c, toneMapped: false })); m.position.set(x, y, z); B.add(m); return m; };
+    const wt = cfg.wing.span * 0.99, wy = cfg.wing.y + cfg.wing.span * (cfg.wing.dihedral || 0);
+    nav(0xff2020, -wt, wy + 0.1, cfg.wing.z); nav(0x20ff40, wt, wy + 0.1, cfg.wing.z); this.strobe = nav(0xffffff, 0, f.y + f.span + 0.1, f.z + 0.8);
+    this.pilot = createCharacter(); this.pilot.setSeated(true); this.pilot.group.position.set(...cfg.pilot); this.pilot.group.rotation.y = Math.PI; this.pilot.group.scale.setScalar(0.9); B.add(this.pilot.group);
+    this.t = 0; this.propAngle = 0;
+  }
+  get eye() { return new THREE.Vector3(...this.cfg.eye); }
+  setPilotVisible(v) { this.pilot.group.visible = v; }
+  update(dt, f, cockpit) {
+    this.t += dt; const c = this.cfg;
+    this.root.position.copy(f.pos); this.root.quaternion.copy(f.quat);
+    for (const w of this.wings) w.flap.rotation.x = f.flaps * 0.55;
+    this.wings[0].ail.rotation.x = f.ail * 0.45; this.wings[1].ail.rotation.x = -f.ail * 0.45;
+    for (const s of this.stab) s.rotation.x = -f.elev * (c.stabilator ? 0.32 : 0.22);
+    this.rudder.rotation.y = -f.rud * 0.45;
+    const gearDown = f.onGround || !c.retract || (f.agl < 60 && f.airspeed < 90); this.gear.visible = gearDown;
+    for (let i = 0; i < this.wheels.length; i++) { const w = this.wheels[i]; w.grp.position.y = w.base + (f.compress[i] || 0); w.spin.forEach((m) => { m.rotation.x += (f.wheelSpin[i] || 0) * dt / c.wr; }); if (w.steer) w.steer.rotation.y = -f.steerAngle * 0.9; }
+    if (this.blades) {
+      this.propAngle += Math.min((f.rpm / 60) * 6.283, 60) * dt * (f.crashed ? 0 : 1); this.blades.rotation.z = -this.propAngle;
+      const blur = smooth(500, 1500, f.rpm); this.disc.material.opacity = 0.2 * blur; this.blades.visible = blur < 0.85 || !!f.crashed;
+    } else if (this.flame) {
+      const th = f.crashed ? 0 : f.throttle, ab = smooth(0.85, 1, th), fl = 0.6 + Math.random() * 0.4;
+      this.flame.visible = this.core.visible = th > 0.15; this.flame.scale.set(1, 1, (0.15 + th * 0.35 + ab * 1.0) * fl); this.core.scale.set(1, 1, (0.2 + th * 0.4 + ab * 1.1) * fl);
+      this.flame.material.opacity = 0.35 + ab * 0.55;
+    }
+    this.strobe.visible = (this.t % 1.2) < 0.08;
+    this.pilot.update(dt, 0); this.setPilotVisible(!cockpit);
+  }
+}
+
+export const AIRCRAFT = {
+  stunt: {
+    main: 0xf2f2ee, accent: 0xd62d2d, engine: 'prop', propZ: -2.65, wr: 0.24, ww: 0.14, legH: 0.55, eye: [0, 0.45, 0.25], pilot: [0, -0.45, 0.45], stabilator: false,
+    fus: [[0.05, -4.3], [0.16, -4.1], [0.26, -3.0], [0.42, -1.4], [0.55, 0.2], [0.58, 0.9], [0.55, 1.6], [0.5, 2.3], [0.46, 2.6], [0.38, 2.7], [0, 2.72]], fusY: 1.1,
+    canopies: [{ p: [0, 0.42, 0.1], s: [0.42, 0.42, 1.15] }],
+    extras: [{ s: [0.5, 0.08, 4.2], p: [0, 0.12, 0.2], accent: true }],
+    wing: { span: 3.7, rootChord: 1.9, tipChord: 1.2, thick: 0.15, sweep: 0.03, dihedral: 0.02, y: -0.28, z: 0.05 },
+    tail: { span: 1.5, rootChord: 1.1, tipChord: 0.7, sweep: 0.1, y: 0.1, z: 3.45 },
+    fin: { span: 1.4, rootChord: 1.3, tipChord: 0.8, sweep: 0.4, y: 0.15, z: 3.25 },
+  },
+  jet: {
+    main: 0x9ca7b4, accent: 0xe8742a, engine: 'jet', nozzleZ: 6.55, wr: 0.3, ww: 0.16, legH: 0.85, retract: true, eye: [0, 0.85, -2.7], pilot: [0, -0.1, -2.5], stabilator: true,
+    fus: [[0.52, -6.4], [0.6, -6.0], [0.78, -4.5], [0.88, -2.0], [0.9, 0.5], [0.8, 2.6], [0.55, 4.6], [0.28, 5.8], [0.1, 6.5], [0.0, 7.0]], fusY: 1.0,
+    canopies: [{ p: [0, 0.7, -2.0], s: [0.52, 0.5, 2.0] }],
+    extras: [{ s: [0.5, 0.8, 3.0], p: [-0.95, -0.1, -0.5] }, { s: [0.5, 0.8, 3.0], p: [0.95, -0.1, -0.5] }, { s: [0.12, 0.12, 1.4], p: [0, 1.0, 0.1], accent: true }],
+    wing: { span: 4.3, rootChord: 4.6, tipChord: 1.3, thick: 0.07, sweep: 0.62, dihedral: -0.02, y: -0.15, z: 1.6 },
+    tail: { span: 2.0, rootChord: 2.0, tipChord: 0.95, sweep: 0.55, y: 0.0, z: 4.45 },
+    fin: { span: 2.4, rootChord: 2.8, tipChord: 1.2, sweep: 0.6, y: 0.4, z: 3.5 },
+  },
+};
