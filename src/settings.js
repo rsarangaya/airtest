@@ -24,7 +24,7 @@ export const ACTIONS = [
 ];
 
 export const DEFAULTS = {
-  plane: 'cessna', hour: 11, flow: 'off', weather: 'clear', renderer: 'webgl', pixelRatio: 1.75, shadows: true, trees: 1, volume: 0.6, sens: 1, invertY: false, assist: 0,
+  plane: 'cessna', hour: 11, flow: 'off', weather: 'clear', renderer: 'webgl', pixelRatio: 1.75, autoRes: true, shadows: true, trees: 1, volume: 0.6, sens: 1, invertY: false, assist: 0,
   keys: Object.fromEntries(ACTIONS.map(([id, , k]) => [id, k.slice()])),
 };
 

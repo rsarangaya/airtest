@@ -143,7 +143,7 @@ export class Plane {
 
   setPilotVisible(v) { this.pilot.group.visible = v; }
 
-  update(dt, f, cockpit) {
+  update(dt, f, cockpit, occupied = true) {
     this.t += dt;
     this.root.position.copy(f.pos); this.root.quaternion.copy(f.quat);
     const ang = (v, mx) => v * mx;
@@ -167,7 +167,7 @@ export class Plane {
     const blur = smooth(500, 1500, f.rpm);
     this.disc.material.opacity = 0.2 * blur; this.blades.visible = blur < 0.85 || !!f.crashed;
     this.strobe.visible = (this.t % 1.2) < 0.08 || ((this.t + 0.2) % 1.2) < 0.06;
-    this.pilot.update(dt, 0); this.setPilotVisible(!cockpit);
+    this.pilot.update(dt, 0); this.setPilotVisible(occupied && !cockpit);
   }
 }
 
@@ -229,7 +229,7 @@ export class Aircraft {
   }
   get eye() { return new THREE.Vector3(...this.cfg.eye); }
   setPilotVisible(v) { this.pilot.group.visible = v; }
-  update(dt, f, cockpit) {
+  update(dt, f, cockpit, occupied = true) {
     this.t += dt; const c = this.cfg;
     this.root.position.copy(f.pos); this.root.quaternion.copy(f.quat);
     for (const w of this.wings) w.flap.rotation.x = f.flaps * 0.55;
@@ -247,7 +247,7 @@ export class Aircraft {
       this.flame.material.opacity = 0.35 + ab * 0.55;
     }
     this.strobe.visible = (this.t % 1.2) < 0.08;
-    this.pilot.update(dt, 0); this.setPilotVisible(!cockpit);
+    this.pilot.update(dt, 0); this.setPilotVisible(occupied && !cockpit);
   }
 }
 

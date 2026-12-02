@@ -13,6 +13,7 @@ function treeGeometry() {
   return mergeGeometries([paint(trunk, lin(0.30), lin(0.20), lin(0.12)), paint(c1, lin(0.55), lin(0.80), lin(0.45)), paint(c2, lin(0.60), lin(0.86), lin(0.50))]);
 }
 
+const WORLD_Y = new THREE.Vector3(0, 1, 0);
 export class Forest {
   constructor(scene, max = 7000) {
     this.max = max;
@@ -22,38 +23,45 @@ export class Forest {
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.setColorAt(0, new THREE.Color(1, 1, 1));
     scene.add(this.mesh);
-    this.cell = 70; this.radius = 1900; this.cx = NaN; this.cz = NaN;
+    this.cell = 70; this.radius = 1500; this.job = null; this.cx = NaN; this.cz = NaN;
     this.m = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.p = new THREE.Vector3(); this.s = new THREE.Vector3(); this.c = new THREE.Color();
   }
   hash(i, j, k) { let h = (Math.imul(i, 73856093) ^ Math.imul(j, 19349663) ^ Math.imul(k, 83492791)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
+  /** Time-sliced: builds the next tree field a few rows per frame into staging buffers, then swaps it in (no frame spikes). */
   update(px, py, pz, agl) {
-    if (agl > 1100) { this.mesh.count = 0; this.cx = NaN; return; }
-    const ci = Math.round(px / (this.cell * 2)), cj = Math.round(pz / (this.cell * 2));
-    if (ci === this.cx && cj === this.cz) return;
-    this.cx = ci; this.cz = cj;
-    const R = Math.ceil(this.radius / this.cell), ox = ci * this.cell * 2, oz = cj * this.cell * 2;
-    const i0 = Math.floor(ox / this.cell) - R, j0 = Math.floor(oz / this.cell) - R;
-    let n = 0;
-    for (let j = j0; j <= j0 + 2 * R && n < this.max; j++) for (let i = i0; i <= i0 + 2 * R && n < this.max; i++) {
-      const cx = (i + 0.5) * this.cell, cz = (j + 0.5) * this.cell;
-      const fm = W.forestMask(cx, cz);
-      if (fm < 0.05) continue;
-      const count = Math.floor(fm * 3.2 + this.hash(i, j, 9) * 0.9);
-      for (let t = 0; t < count && n < this.max; t++) {
-        const x = (i + this.hash(i, j, t * 3 + 1)) * this.cell, z = (j + this.hash(i, j, t * 3 + 2)) * this.cell;
-        if (Math.hypot(x - px, z - pz) > this.radius) continue;
-        const h = W.height(x, z);
-        if (h < 7 || h > 850) continue;
-        if (W.flattenWeight(x, z) > 0.001) continue;
-        const sc = 0.7 + this.hash(i, j, t + 40) * 0.9;
-        this.p.set(x, h - 0.3, z); this.q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.hash(i, j, t + 70) * 6.28); this.s.set(sc, sc * (0.85 + this.hash(i, j, t + 5) * 0.5), sc);
-        this.m.compose(this.p, this.q, this.s); this.mesh.setMatrixAt(n, this.m);
-        const g = 0.75 + this.hash(i, j, t + 11) * 0.5; this.c.setRGB(g * (0.9 + this.hash(i, j, t + 12) * 0.2), g, g * 0.9); this.mesh.setColorAt(n, this.c);
-        n++;
+    if (agl > 700) { this.mesh.count = 0; this.cx = NaN; this.job = null; return; }
+    if (!this.job) {
+      const ci = Math.round(px / (this.cell * 2)), cj = Math.round(pz / (this.cell * 2));
+      if (ci === this.cx && cj === this.cz) return;
+      this.cx = ci; this.cz = cj;
+      const R = Math.ceil(this.radius / this.cell);
+      this.job = { px, pz, R, i0: Math.floor(ci * this.cell * 2 / this.cell) - R, j0: Math.floor(cj * this.cell * 2 / this.cell) - R, j: 0, n: 0 };
+      if (!this.stM) { this.stM = new Float32Array(this.max * 16); this.stC = new Float32Array(this.max * 3); }
+    }
+    const J = this.job, up = WORLD_Y;
+    for (let rows = 0; rows < 10 && J.j <= 2 * J.R; rows++, J.j++) {
+      const j = J.j0 + J.j;
+      for (let i = J.i0; i <= J.i0 + 2 * J.R && J.n < this.max; i++) {
+        const cx = (i + 0.5) * this.cell, cz = (j + 0.5) * this.cell, fm = W.forestMask(cx, cz);
+        if (fm < 0.05) continue;
+        const count = Math.floor(fm * 3.2 + this.hash(i, j, 9) * 0.9);
+        for (let t = 0; t < count && J.n < this.max; t++) {
+          const x = (i + this.hash(i, j, t * 3 + 1)) * this.cell, z = (j + this.hash(i, j, t * 3 + 2)) * this.cell;
+          if (Math.hypot(x - J.px, z - J.pz) > this.radius) continue;
+          const h = W.heightCoarse(x, z);
+          if (h < 7 || h > 850 || W.flatNow() > 0.001) continue;
+          const sc = 0.7 + this.hash(i, j, t + 40) * 0.9;
+          this.p.set(x, h - 0.3, z); this.q.setFromAxisAngle(up, this.hash(i, j, t + 70) * 6.28); this.s.set(sc, sc * (0.85 + this.hash(i, j, t + 5) * 0.5), sc);
+          this.m.compose(this.p, this.q, this.s).toArray(this.stM, J.n * 16);
+          const g = 0.75 + this.hash(i, j, t + 11) * 0.5; this.stC[J.n * 3] = g * (0.9 + this.hash(i, j, t + 12) * 0.2); this.stC[J.n * 3 + 1] = g; this.stC[J.n * 3 + 2] = g * 0.9;
+          J.n++;
+        }
       }
     }
-    this.mesh.count = n;
-    this.mesh.instanceMatrix.needsUpdate = true; if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+    if (J.j > 2 * J.R) { // finished: swap in
+      this.mesh.instanceMatrix.array.set(this.stM.subarray(0, J.n * 16)); this.mesh.instanceColor.array.set(this.stC.subarray(0, J.n * 3));
+      this.mesh.count = J.n; this.mesh.instanceMatrix.needsUpdate = true; this.mesh.instanceColor.needsUpdate = true; this.job = null;
+    }
   }
 }
 

@@ -131,6 +131,9 @@ export function sampleHeight(x, z, minWave = 20) {
 }
 export const height = (x, z, minWave = 20) => sampleHeight(x, z, minWave);
 /** 0..1 how strongly the terrain is flattened (no trees / buildings should spawn where > 0). */
+/** Height with the fine detail octave dropped, plus how flattened the spot is (read via flatNow()). Cheap enough for scattering trees. */
+export const heightCoarse = (x, z) => sampleHeight(x, z, 31);
+export const flatNow = () => Math.max(S.air, S.city);
 export function flattenWeight(x, z) { sampleHeight(x, z, 400); return Math.max(S.air, S.city); }
 
 export function normalAt(x, z, out = [0, 1, 0], e = 6) {
@@ -198,7 +201,7 @@ export function mapColor(x, z, out) {
 // ---------------------------------------------------------------- terrain clipmap chunk
 export const RING_N = 128;
 export const RING_SPACING = [8, 16, 32, 64, 128, 256, 512];
-export const RING_SNAP = RING_SPACING.map((s) => s * 4);
+export const RING_SNAP = RING_SPACING.map((s) => s * 8); // multiple of the 4-cell texture tile; fewer rebuilds while flying fast
 
 export function terrainChunk(level, cx, cz) {
   const N = RING_N, s = RING_SPACING[level], minWave = Math.max(20, s * 2.5);

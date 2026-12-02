@@ -17,7 +17,7 @@ import { store } from './settings.js';
 import { Menu } from './menu.js';
 
 const $ = (id) => document.getElementById(id);
-const ZERO = new THREE.Vector3(), clamp = W.clamp, TAU = Math.PI * 2, WORLD_UP = new THREE.Vector3(0, 1, 0);
+const _cE = new THREE.Vector3(), _cR = new THREE.Vector3(), _cU = new THREE.Vector3(), _cB = new THREE.Vector3(), _cD = new THREE.Vector3(), _cL = new THREE.Vector3(), _eul = new THREE.Euler(), ZERO = new THREE.Vector3(), clamp = W.clamp, TAU = Math.PI * 2, WORLD_UP = new THREE.Vector3(0, 1, 0);
 const params = new URLSearchParams(location.search);
 let menu = null;
 const setStatus = (t, p) => { if (menu) menu.setLoading(t, p || 0); else { const m = $('menu'); if (m) m.innerHTML = `<h1>Romeo's Super Flyer <span>WOWZAH 35</span></h1><p class="sub">${t}</p>`; } };
@@ -121,6 +121,17 @@ async function boot() {
   respawn();
 
   // ------------------------------------------------------------------ settings, saves, menu
+  const prCap = () => Math.min(window.devicePixelRatio || 1, parseFloat(params.get('pr') || cfg.pixelRatio));
+  let curPR = prCap(), drAcc = 0, drN = 0, drOk = 0;
+  /** dynamic resolution: step the render scale down when FPS is low, back up when there is headroom */
+  function autoRes(raw) {
+    if (!cfg.autoRes || !S.started || S.paused) { drAcc = drN = 0; return; }
+    drAcc += raw; drN++; if (drAcc < 2) return;
+    const fps = drN / drAcc, cap = prCap(); drAcc = drN = 0;
+    if (fps < 40 && curPR > 0.75) { curPR = Math.max(0.75, curPR - 0.25); drOk = 0; }
+    else if (fps > 56 && curPR < cap) { if (++drOk >= 3) { curPR = Math.min(cap, curPR + 0.25); drOk = 0; } } else drOk = 0;
+    renderer.setPixelRatio(curPR); renderer.setSize(innerWidth, innerHeight, false);
+  }
   const ctl = { pitch: 0, roll: 0, yaw: 0 }; // keyboard axes are ramped so a tap is a nudge and a hold is a full pull
   const stats = store.data.stats;
   function applySettings(key) {
@@ -129,8 +140,7 @@ async function boot() {
     if (key === 'flow') { atmo.flow = cfg.flow; return; }
     if (key === 'weather') { atmo.setWeather(cfg.weather); return; }
     input.setBindings(cfg.keys);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, parseFloat(params.get('pr') || cfg.pixelRatio)));
-    renderer.setSize(innerWidth, innerHeight, false);
+    curPR = prCap(); renderer.setPixelRatio(curPR); renderer.setSize(innerWidth, innerHeight, false);
     renderer.shadowMap.enabled = cfg.shadows; sun.castShadow = cfg.shadows;
     forest.max = Math.floor(7000 * cfg.trees); forest.mesh.count = Math.min(forest.mesh.count, forest.max); forest.cx = NaN;
     sound.setVolume(cfg.volume);
@@ -183,7 +193,7 @@ async function boot() {
   let last = performance.now(), fpsAcc = 0, fpsN = 0;
 
   function frame(now) {
-    const dt = Math.min(0.1, (now - last) / 1000); last = now;
+    const raw = (now - last) / 1000, dt = Math.min(0.1, raw); last = now; autoRes(raw);
     if (!S.paused) update(dt);
     render(dt);
     input.endFrame();
@@ -217,7 +227,7 @@ async function boot() {
     // smoke particles for crashes
     fx.update(dt); S.boom = Math.max(0, (S.boom || 0) - dt * 0.6);
     // aircraft visuals (always, so it sits correctly while we walk around)
-    plane.update(dt, flight, S.cockpit && S.mode === 'flight');
+    plane.update(dt, flight, S.cockpit && S.mode === 'flight', S.mode === 'flight');
     airfields.updaters.forEach((u) => u(S.t));
     for (const f of Object.values(airfields.fields)) if (f.beam) f.beam.visible = S.dest && S.dest.id === f.a.id && _v.set(f.a.x - camera.position.x, 0, f.a.z - camera.position.z).length() > 600;
   }
@@ -345,11 +355,11 @@ async function boot() {
     const pu = _v2.set(0, 1, 0).applyQuaternion(f.quat);
     if (!C.init) { C.fwd.copy(pf); C.up.copy(pu); C.pos.copy(f.pos); C.init = true; }
     if (S.cockpit) {
-      const eye = plane.eye.clone().applyQuaternion(f.quat).add(f.pos);
+      const eye = _cE.copy(plane.eye).applyQuaternion(f.quat).add(f.pos);
       camera.position.copy(eye);
       _m.makeRotationFromQuaternion(f.quat);
       camera.quaternion.setFromRotationMatrix(_m);
-      _q.setFromEuler(new THREE.Euler(-S.look.pitch, -S.look.yaw, 0, 'YXZ')); camera.quaternion.multiply(_q);
+      _q.setFromEuler(_eul.set(-S.look.pitch, -S.look.yaw, 0, 'YXZ')); camera.quaternion.multiply(_q);
       shake(dt, f);
       camera.fov += (74 - camera.fov) * Math.min(1, dt * 4);
     } else {
@@ -357,17 +367,17 @@ async function boot() {
       C.fwd.lerp(pf, lagF).normalize();
       _v2.copy(pu).lerp(WORLD_UP, 0.6).normalize();
       C.up.lerp(_v2, lagU).normalize();
-      const right = new THREE.Vector3().crossVectors(C.fwd, C.up).normalize(), up = new THREE.Vector3().crossVectors(right, C.fwd).normalize();
+      const right = _cR.crossVectors(C.fwd, C.up).normalize(), up = _cU.crossVectors(right, C.fwd).normalize();
       // free-look orbit
       const yaw = S.look.yaw, pit = S.look.pitch;
       const pull = f.crashed ? Math.min(170, S.crashT * 40) : 0; // after a crash the camera pulls back to show the aftermath
       const dist = flight.spec.camDist + speed * 0.025 + pull, h = flight.spec.camH + pull * 0.3;
-      const back = C.fwd.clone().multiplyScalar(-Math.cos(yaw) * Math.cos(pit)).addScaledVector(right, -Math.sin(yaw) * Math.cos(pit)).addScaledVector(up, Math.sin(pit) * 0.9);
-      const desired = f.pos.clone().addScaledVector(back, dist).addScaledVector(up, h * Math.cos(pit));
+      const back = _cB.copy(C.fwd).multiplyScalar(-Math.cos(yaw) * Math.cos(pit)).addScaledVector(right, -Math.sin(yaw) * Math.cos(pit)).addScaledVector(up, Math.sin(pit) * 0.9);
+      const desired = _cD.copy(f.pos).addScaledVector(back, dist).addScaledVector(up, h * Math.cos(pit));
       const gh = W.height(desired.x, desired.z) + 1.8; if (desired.y < gh) desired.y = gh;
       C.pos.copy(desired); // rigid follow: only the camera's orientation lags, never its distance to the plane
       camera.position.copy(C.pos); camera.up.copy(up);
-      const look = f.pos.clone().addScaledVector(C.fwd, 9).addScaledVector(up, 0.8);
+      const look = _cL.copy(f.pos).addScaledVector(C.fwd, 9).addScaledVector(up, 0.8);
       camera.lookAt(look);
       shake(dt, f);
       const fovT = 60 + clamp((speed - 20) / 60, 0, 1) * 14 + (S.throttle > 0.9 && f.onGround ? 2 : 0);
@@ -376,8 +386,8 @@ async function boot() {
     camera.updateProjectionMatrix();
   }
   function shake(dt, f) {
-    const a = (S.boom || 0) * 0.03 + f.shake * 0.012 + (f.onGround ? Math.min(f.groundSpeed, 40) / 40 * 0.0025 * (f.throttle + 0.3) : 0) + (f.throttle * 0.0006);
-    if (a > 0) { camera.rotation.z += (Math.random() - 0.5) * a; camera.rotation.x += (Math.random() - 0.5) * a; }
+    const a = (S.boom || 0) * 0.03 + f.shake * 0.01 + (f.onGround ? Math.min(f.groundSpeed, 40) / 40 * 0.002 * (f.throttle + 0.3) : 0), t = S.t;
+    if (a > 0) { camera.rotation.z += Math.sin(t * 37) * Math.sin(t * 23) * a; camera.rotation.x += Math.sin(t * 29 + 1) * a * 0.7; } // smooth noise, not per-frame random
   }
 
   // -------------------------------------------------- render

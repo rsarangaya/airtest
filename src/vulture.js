@@ -66,7 +66,7 @@ export class Vulture {
   get eye() { return new THREE.Vector3(0, 0.22, -0.95); }
   setPilotVisible(v) { this.head.visible = v; }
 
-  update(dt, f, cockpit) {
+  update(dt, f, cockpit, occupied = true) {
     this.t += dt;
     this.root.position.copy(f.pos); this.root.quaternion.copy(f.quat);
     const V = f.airspeed, parked = f.onGround && f.groundSpeed < 4 && f.throttle < 0.15;
@@ -82,6 +82,6 @@ export class Vulture {
     this.talons.visible = f.onGround || f.agl < 25 && V < 40;
     for (let i = 0; i < this.legs.length; i++) this.legs[i].g.position.y = -0.1 + (f.compress[i] || 0);
     this.head.rotation.y = -f.rud * 0.25; this.head.rotation.x = f.elev * 0.1;
-    this.setPilotVisible(!cockpit);
+    this.setPilotVisible(occupied && !cockpit);
   }
 }

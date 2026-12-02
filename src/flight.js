@@ -74,6 +74,7 @@ export const SPECS = {
   },
 };
 
+const _gT = new Vector3(), _vp = new Vector3(), _Fw = new Vector3(), _tq = new Vector3(), _aero = new Vector3(), _nn = [0, 1, 0];
 const _g = new Vector3(), _v = new Vector3(), _w = new Vector3(), _f = new Vector3(), _l = new Vector3(), _n = new Vector3();
 const _r = new Vector3(), _F = new Vector3(), _t = new Vector3(), _q = new Quaternion(), _qi = new Quaternion();
 
@@ -209,7 +210,7 @@ export class Flight {
       : (0.04 + 0.96 * th) * P.thrustStatic * Math.max(0.15, 1 - V / P.thrustFall) * (1 + P.ab * smooth(0.88, 1, th)) * dens; // jets: afterburner at the top of the throttle
     _f.set(0, 0, -1).applyQuaternion(q);
     _F.addScaledVector(_f, T);
-    const aeroForceWorld = _F.clone();
+    _aero.copy(_F);
 
     // ---- aerodynamic moments (body frame)
     const Vs = Math.max(V, 14);
@@ -231,20 +232,21 @@ export class Flight {
     const steerIn = input.steer;
     const steerAngle = steerIn * 0.52 / (1 + this.groundSpeed / 14);
     this.steerAngle = steerAngle;
-    const gF = new Vector3(), gT = new Vector3();
+    const gT = _gT.set(0, 0, 0), low = this.pos.y - this.world.height(this.pos.x, this.pos.z) < 45; // nothing to touch when high up
     for (let i = 0; i < P.wheels.length; i++) {
       const wh = P.wheels[i];
+      if (!low) { this.compress[i] = 0; continue; }
       _r.copy(wh.p).applyQuaternion(q);            // CG -> wheel (world orientation)
       const px = this.pos.x + _r.x, py = this.pos.y + _r.y, pz = this.pos.z + _r.z;
       const gh = this.world.height(px, pz);
       const d = gh - py;
       if (d <= 0) { this.compress[i] += (0 - this.compress[i]) * Math.min(1, dt * 20); continue; }
       contacts++;
-      const n = this.world.normalAt(px, pz, [0, 1, 0]);
+      const n = this.world.normalAt(px, pz, _nn);
       _n.set(n[0], n[1], n[2]);
       // velocity of contact point
       const wWorld = _w.copy(w).applyQuaternion(q);
-      const vp = new Vector3().crossVectors(wWorld, _r).add(this.vel);
+      const vp = _vp.crossVectors(wWorld, _r).add(this.vel);
       const vn = vp.dot(_n);
       const stroke = Math.min(d, P.maxStroke * 1.5);
       worstStroke = Math.max(worstStroke, d);
@@ -268,9 +270,9 @@ export class Flight {
       const Ff = -Math.tanh(vf / 0.6) * rolling * N;
       const Fl = -Math.tanh(vl / 0.5) * mu * N;
       this.wheelSpin[i] = vf;
-      const F = new Vector3().copy(_n).multiplyScalar(N).addScaledVector(_f, Ff).addScaledVector(_l, Fl);
+      const F = _Fw.copy(_n).multiplyScalar(N).addScaledVector(_f, Ff).addScaledVector(_l, Fl);
       _F.add(F);
-      gT.add(new Vector3().crossVectors(_r, F));
+      gT.add(_tq.crossVectors(_r, F));
     }
     this.onGround = contacts > 0;
     if (contacts > 0 && !this._wasGround) this.touchdown = Math.max(0, -this.vel.y);
@@ -282,14 +284,14 @@ export class Flight {
     }
 
     // ---- hard points / water / obstacles
-    for (const hp of P.hard) {
+    if (low) for (const hp of P.hard) {
       _r.copy(hp).applyQuaternion(q);
       const px = this.pos.x + _r.x, py = this.pos.y + _r.y, pz = this.pos.z + _r.z;
       const gh = this.world.height(px, pz);
       if (py < gh - 0.05) { this._crash(gh < 0.5 ? 'Crashed into the sea' : 'Crashed'); return; }
       if (py < 0) { this._crash('Crashed into the sea'); return; }
     }
-    for (const wh of P.wheels) {
+    if (low) for (const wh of P.wheels) {
       _r.copy(wh.p).applyQuaternion(q);
       if (this.pos.y + _r.y < -0.2 && this.world.height(this.pos.x + _r.x, this.pos.z + _r.z) < 0) { this._crash('Ditched in the sea'); return; }
     }
@@ -317,7 +319,7 @@ export class Flight {
     q.multiply(_q).normalize();
 
     // load factor (for camera shake / HUD)
-    const aOnly = aeroForceWorld.clone().multiplyScalar(1 / (P.mass * G)).applyQuaternion(_qi);
+    const aOnly = _aero.multiplyScalar(1 / (P.mass * G)).applyQuaternion(_qi);
     this.gLoad += (aOnly.y + (this.onGround ? 1 : 0) - this.gLoad) * Math.min(1, dt * 6);
     this.shake = this.stalled ? 1 : this.stallWarn ? 0.35 : 0;
   }

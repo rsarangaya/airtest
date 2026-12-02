@@ -41,7 +41,7 @@ export class Hud {
 
   update(dt, ctx) {
     if (this.toastT > 0) { this.toastT -= dt; if (this.toastT <= 0) this.el.toast.classList.remove('show'); }
-    this.drawMini(ctx);
+    this.mAcc = (this.mAcc || 1) + dt; if (this.mAcc > 0.08) { this.drawMini({ ...ctx, dt: this.mAcc }); this.mAcc = 0; } // minimap at ~12 Hz
     if (ctx.mode !== 'flight') return;
     this.acc += dt; const f = ctx.flight;
     this.drawAttitude(f);
