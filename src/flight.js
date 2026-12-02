@@ -58,19 +58,13 @@ export const SPECS = {
     hard: [V3(0, 0, -6.8), V3(-4.2, 0, 1.5), V3(4.2, 0, 1.5), V3(0, -1.1, 0)], maxStroke: 0.45,
     radius: 6, cgh: 1.6, spawnX: -108.5, body: [-6.4, 6.4, 1.2], exit: [-3.6, 1.0], camDist: 18, camH: 4.5,
   },
-  vulture: {
-    ...BASE, name: 'Vulture Wingsuit', desc: 'Jet-powered winged suit. Takes off in a few steps, dives like a bird, twitches at a breath.', stats: { speed: 3, agility: 5, ease: 2 },
-    engine: 'wing', pfactor: 0, thrustStatic: 2700, thrustFall: 150, slip: 0,
-    mass: 220, S: 13, b: 9, c: 1.5, Ixx: 600, Iyy: 800, Izz: 380, CL0: 0.2, CLa: 4.8, aStall: 0.5, CD0: 0.04, K: 0.05,
-    Cm0: 0.0, Cma: -0.7, Cmq: -22, Cmde: 1.0, maxElev: 0.5, Clp: -0.55, Clb: -0.06, Clda: 0.22, maxAil: 0.5, Cnb: 0.07, Cnr: -0.3, Cndr: 0.12, maxRud: 0.4,
-    wheels: [
-      { name: 'claw', p: V3(0, -0.85, -0.9), k: 9000, c: 1500, brake: true, mu: 0.8, roll: 0.4 },
-      { name: 'left', p: V3(-0.9, -0.85, 0.8), k: 9000, c: 1500, brake: true, mu: 0.8, roll: 0.4 },
-      { name: 'right', p: V3(0.9, -0.85, 0.8), k: 9000, c: 1500, brake: true, mu: 0.8, roll: 0.4 },
-      { name: 'tail', p: V3(0, -0.5, 1.9), k: 12000, c: 2000, skid: true },
-    ],
-    hard: [V3(0, 0.1, -1.4), V3(-4.4, 0.95, 0.4), V3(4.4, 0.95, 0.4), V3(0, 0.45, 0.6)], maxStroke: 0.32,
-    radius: 3.2, cgh: 0.85, spawnX: -108, body: [-1.4, 1.9, 0.9], exit: [-2.4, 0.6], camDist: 8, camH: 2.2,
+  vulture: { // worn flight suit: not an aircraft. Thrust-vectored body with rigid wings; see SuitFlight below.
+    ...BASE, name: 'Vulture Flight Suit', desc: 'Engine-powered winged suit. Walk around normally, fire the engines to hover, then lean into a dive.', stats: { speed: 3, agility: 5, ease: 3 },
+    engine: 'suit', pfactor: 0, thrustStatic: 6200, thrustFall: 170, slip: 0,
+    mass: 220, S: 13, b: 9, c: 1.5, CL0: 0.4, CLa: 4.8, aStall: 0.5, CD0: 0.05, K: 0.05,
+    wheels: [{ name: 'footL', p: V3(-0.2, 0, 1.4), k: 14000, c: 2600 }, { name: 'footR', p: V3(0.2, 0, 1.4), k: 14000, c: 2600 }],
+    hard: [V3(0, 0, -1.3), V3(-4.4, 0.3, 0.4), V3(4.4, 0.3, 0.4), V3(0, -0.4, 0), V3(0, 0.4, 0.6)], maxStroke: 0.3,
+    radius: 2.5, cgh: 1.4, spawnX: -108, body: [-1, 1, 0.5], exit: [-2, 0], camDist: 7.5, camH: 1.6,
   },
 };
 
@@ -120,6 +114,7 @@ export class Flight {
   restore(pos, quat, vel) { this.reset(pos, 0); this.quat.copy(quat); this.vel.copy(vel); this._derive(); }
 
   forward(out = new Vector3()) { return out.set(0, 0, -1).applyQuaternion(this.quat); }
+  camUp(out = new Vector3()) { return out.set(0, 1, 0).applyQuaternion(this.quat); }
 
   step(dt, input) {
     if (this.crashed) return;
@@ -327,5 +322,107 @@ export class Flight {
   _crash(reason) {
     this.crashed = reason;
     this.vel.set(0, 0, 0); this.omega.set(0, 0, 0);
+  }
+}
+
+
+// ---------------------------------------------------------------------------------------------------
+// The Vulture suit. Not a plane: attitude is rate-commanded and simply holds when you let go (no self-righting),
+// thrust points along the head direction (so upright = hover, prone = cruise), the rigid wings give lift in
+// forward flight, and an automatic hover-hold works the throttle while you are roughly upright.
+const _fa = new Vector3(), _fb = new Vector3(), _fc = new Vector3();
+export class SuitFlight extends Flight {
+  constructor(world) { super(world); this.spec = SPECS.vulture; this.manual = 0; this.hy = 1; this.reset(new Vector3(0, 100, 0), 0); }
+  setSpec() {}
+  /** Lift off from standing: upright, engines lit, chest facing the given compass heading. */
+  ignite(pos, yaw) {
+    this.reset(pos, yaw); this.quat.multiply(_q.set(Math.SQRT1_2, 0, 0, Math.SQRT1_2));
+    this.vel.set(0, 2.5, 0); this.throttle = this.manual = 0.45; this.onGround = false; this._wasGround = false; this._derive();
+  }
+  /** Direction the pilot is facing (horizontal): the head when prone, the chest when upright. */
+  facing(out) {
+    const h = _fa.set(0, 0, -1).applyQuaternion(this.quat), c = _fb.set(0, -1, 0).applyQuaternion(this.quat), w = smooth(0.55, 0.9, h.y);
+    out.set(h.x * (1 - w) + c.x * w, 0, h.z * (1 - w) + c.z * w);
+    const l = out.length(); if (l < 1e-4) out.set(c.x, 0, c.z).normalize(); else out.multiplyScalar(1 / l); return out;
+  }
+  forward(out = new Vector3()) { const h = _fa.set(0, 0, -1).applyQuaternion(this.quat), w = smooth(0.55, 0.9, h.y); this.facing(out); out.y = (1 - w) * h.y - 0.05 * w; return out.normalize(); }
+  camUp(out = new Vector3()) { return out.set(0, 1, 0); }
+  _derive() { super._derive(); this.facing(_fc); this.heading = Math.atan2(_fc.x, -_fc.z); }
+
+  _sub(dt, input) {
+    const P = this.spec, q = this.quat, w = this.omega;
+    _qi.copy(q).invert();
+    this._gt += dt; const gt = this._gt, tb = this.turb * 5;
+    this.gust.set(Math.sin(gt * 0.9 + 1) * Math.sin(gt * 0.37), Math.sin(gt * 1.3) * Math.sin(gt * 0.53 + 2) + 0.5 * Math.sin(gt * 2.9), Math.cos(gt * 0.7) * Math.sin(gt * 0.29)).multiplyScalar(tb);
+    const vrel = _g.copy(this.vel).sub(this.wind).sub(this.gust), vb = _v.copy(vrel).applyQuaternion(_qi), V = vb.length();
+    this.airspeed = V;
+    const alpha = V > 2 ? Math.atan2(-vb.y, -vb.z) : 0, beta = V > 2 ? Math.asin(clamp(vb.x / V, -1, 1)) : 0;
+    this.alpha = alpha; this.beta = beta;
+    const rho = 1.225 * Math.exp(-Math.max(this.pos.y, 0) / 9000), qd = 0.5 * rho * V * V;
+
+    // attitude: rate command, holds when released
+    const k = Math.min(1, dt * 7);
+    w.x += (input.pitch * 1.7 - w.x) * k; w.y += (-input.yaw * 1.3 - w.y) * k; w.z += (-input.roll * 2.4 - w.z) * k;
+    _f.set(0, 0, -1).applyQuaternion(q); const hy = _f.y; this.hy = hy;
+
+    // throttle: hover-hold while upright (climb/descend keys set a vertical speed), manual throttle when prone
+    const Tmax = P.thrustStatic * Math.pow(rho / 1.225, 0.8), climb = input.climb || 0;
+    if (hy > 0.55) {
+      const vsT = climb > 0 ? 8 : climb < 0 ? -Math.min(6, 0.8 + Math.max(this.agl, 0) * 0.5) : 0; // descending flares into a soft touchdown
+      const need = P.mass * (G + clamp((vsT - this.vel.y) * 3, -9, 12)) / Math.max(hy, 0.5);
+      this.throttle += (clamp(need / Tmax, 0, 1) - this.throttle) * Math.min(1, dt * 6); this.manual = this.throttle;
+    } else if (hy < 0.35) {
+      this.manual = clamp(this.manual + climb * 0.55 * dt, 0, 1); this.throttle += (this.manual - this.throttle) * Math.min(1, dt * 4);
+    } else { // leaning over: push to cruise thrust so the wings come on line before the hover-hold lets go
+      this.throttle += (Math.max(this.throttle, this.agl < 15 ? 0.95 : 0.65) - this.throttle) * Math.min(1, dt * 4); this.manual = this.throttle;
+    }
+    this.rpm += ((700 + this.throttle * 2200) - this.rpm) * Math.min(1, dt * 3);
+
+    // forces: thrust along the head, rigid-wing lift/drag, gravity
+    const T = this.throttle * Tmax * Math.max(0.3, 1 - V / P.thrustFall);
+    const ap = alpha + P.CL0 / P.CLa;
+    const CL = clamp(P.CLa * Math.sin(clamp(ap, -1.2, 1.2)), -1.7, 1.7) * (1 - 0.5 * smooth(0.5, 0.9, Math.abs(ap)));
+    const CD = P.CD0 + P.K * CL * CL + 1.0 * Math.sin(ap) * Math.sin(ap) * smooth(0.4, 0.8, Math.abs(ap)) + 0.5 * Math.sin(beta) * Math.sin(beta);
+    _F.set(0, 0, 0);
+    if (V > 1.5) {
+      const vhat = _w.copy(vrel).multiplyScalar(1 / V), right = _r.set(1, 0, 0).applyQuaternion(q), liftDir = _l.crossVectors(right, vhat), ll = liftDir.length();
+      if (ll > 1e-4) liftDir.multiplyScalar(1 / ll);
+      _F.addScaledVector(liftDir, qd * P.S * CL).addScaledVector(vhat, -qd * P.S * CD).addScaledVector(right, -P.CYb * beta * qd * P.S);
+    }
+    _F.addScaledVector(_f, T); _F.y -= P.mass * G;
+    if (hy > 0.55 && V < 20) { const d = Math.exp(-dt * 0.3); this.vel.x *= d; this.vel.z *= d; } // hovering bleeds off drift
+
+    // feet on the ground
+    let contacts = 0, worst = 0; const low = this.agl < 45;
+    if (low) for (let i = 0; i < P.wheels.length; i++) {
+      const wh = P.wheels[i]; _r.copy(wh.p).applyQuaternion(q);
+      const d = this.world.height(this.pos.x + _r.x, this.pos.z + _r.z) - (this.pos.y + _r.y);
+      if (d <= 0) { this.compress[i] = 0; continue; }
+      contacts++; worst = Math.max(worst, d);
+      const vp = _vp.crossVectors(_w.copy(w).applyQuaternion(q), _r).add(this.vel);
+      let N = wh.k * Math.min(d, P.maxStroke * 1.5) - wh.c * vp.y; if (d > P.maxStroke) N += 300000 * (d - P.maxStroke); N = Math.max(N, 0);
+      this.compress[i] = Math.min(d, P.maxStroke);
+      _F.y += N; _F.x += -Math.tanh(vp.x / 0.4) * 0.9 * N * 0.6; _F.z += -Math.tanh(vp.z / 0.4) * 0.9 * N * 0.6;
+    }
+    this.onGround = contacts > 0;
+    if (contacts > 0 && !this._wasGround) this.touchdown = Math.max(0, -this.vel.y);
+    this._wasGround = contacts > 0;
+    if (worst > P.maxStroke + 0.2) { this._crash(hy > 0.6 ? 'Hard landing' : 'Crashed into the ground'); return; }
+    if (low) {
+      for (const hp of P.hard) {
+        _r.copy(hp).applyQuaternion(q); const px = this.pos.x + _r.x, py = this.pos.y + _r.y, pz = this.pos.z + _r.z, gh = this.world.height(px, pz);
+        if (py < gh - 0.05 || py < 0) { this._crash(gh < 0.5 ? 'Crashed into the sea' : 'Crashed'); return; }
+      }
+      for (const wh of P.wheels) { _r.copy(wh.p).applyQuaternion(q); if (this.pos.y + _r.y < -0.2 && this.world.height(this.pos.x + _r.x, this.pos.z + _r.z) < 0) { this._crash('Fell into the sea'); return; } }
+    }
+    const hit = this.world.collide ? this.world.collide(this.pos.x, this.pos.y - 1.4, this.pos.z, P.radius, this.pos.y + 1.4) : null;
+    if (hit) {
+      if (hit.solid) { this._crash('Hit a building'); return; }
+      this.pos.x += hit.nx * hit.pen; this.pos.z += hit.nz * hit.pen;
+      const vin = -(this.vel.x * hit.nx + this.vel.z * hit.nz); if (vin > 0) { if (vin > 9) { this._crash('Hit a building'); return; } this.vel.x += hit.nx * vin; this.vel.z += hit.nz * vin; }
+    }
+    this.vel.addScaledVector(_F, dt / P.mass); this.pos.addScaledVector(this.vel, dt);
+    _q.set(w.x * dt * 0.5, w.y * dt * 0.5, w.z * dt * 0.5, 1); q.multiply(_q).normalize();
+    this.gLoad = 1; this.shake = 0; this.stalled = this.stallWarn = false;
   }
 }

@@ -1,6 +1,6 @@
 # Romeo's Super Flyer WOWZAH 35
 
-Browser flight prototype: walk out of a hangar, board a light plane, take off, fly ~12 km and land at the next airfield. Four aircraft (trainer, aerobatic plane, jet, winged suit), day/night and weather.
+Browser flight prototype: walk out of a hangar, board a light plane, take off, fly ~12 km and land at the next airfield. Four aircraft (trainer, aerobatic plane, jet, and the Vulture flight suit), day/night and weather.
 Three.js `WebGPURenderer` (WebGL2 by default, WebGPU opt-in via `?gpu`), no build step, no image/audio assets.
 
 **Play:** https://rsarangaya.github.io/airtest/
@@ -23,7 +23,7 @@ on foot WASD · Shift run · F board/exit. Flying: W/S pitch · A/D roll · Q/E 
 - `src/plane.js`, `character.js`, `airfield.js`, `scenery.js`, `sky.js` – procedural models and scenery
 - `src/fx.js` – pooled, instanced crash explosion
 - `src/menu.js` + `settings.js` – start/pause menu, options with key rebinding, save slots (localStorage)
-- `src/flight.js` holds per-aircraft specs; `plane.js` (Cessna, generic jet/aerobatic builder) and `vulture.js` are built lazily on first use
+- `src/flight.js` holds per-aircraft specs; `plane.js` (Cessna, generic jet/aerobatic builder) and `vulture.js` are built lazily on first use. The Vulture is a worn suit, not a plane: you walk normally, press F outside to fire the engines (auto hover-hold, lean to fly) and land upright to walk again (`SuitFlight` in `flight.js`)
 - `src/atmosphere.js` – time of day, weather, rain, wind/turbulence, lightning
 - `src/hud.js` – instruments, attitude indicator, altitude-scaled minimap
 - `vendor/three` – three.js r187 (MIT)

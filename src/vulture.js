@@ -1,87 +1,102 @@
-// Original "raptor-suit" flyer: a jet-powered winged suit with a bat-like green membrane wing.
-// Same API as Plane/Aircraft: root, update(dt, flightState, cockpit), setPilotVisible, eye.
+// The Vulture flight suit (MCU-style): rigid mechanical feathered wings with a turbine on each, olive/gunmetal armour,
+// goggled helmet and talon feet. Nothing flaps: the engines do the work. Same API as the aircraft models.
 import * as THREE from 'three';
 
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const M = {};
+function mats() {
+  if (M.ok) return M;
+  M.olive = new THREE.MeshStandardMaterial({ color: 0x5a6b3c, roughness: 0.5, metalness: 0.2 });
+  M.gun = new THREE.MeshStandardMaterial({ color: 0x46505a, roughness: 0.45, metalness: 0.3 });
+  M.feather = new THREE.MeshStandardMaterial({ color: 0x55683f, roughness: 0.45, metalness: 0.25 });
+  M.brass = new THREE.MeshStandardMaterial({ color: 0xb08a3e, roughness: 0.4, metalness: 0.35 });
+  M.leather = new THREE.MeshStandardMaterial({ color: 0x3a2a1c, roughness: 0.8 });
+  M.glass = new THREE.MeshStandardMaterial({ color: 0xbfe6ff, roughness: 0.05, metalness: 0.6, emissive: 0x335577, emissiveIntensity: 0.6 });
+  M.ok = true; return M;
+}
+const add = (geo, m, x, y, z, parent) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; parent.add(o); return o; };
 
-function wingShape() {
-  const s = new THREE.Shape();
-  s.moveTo(0, 0.1); s.lineTo(1.2, 0.34); s.lineTo(2.8, 0.2); s.lineTo(4.6, -0.25);      // leading edge sweeps back to the tip
-  s.quadraticCurveTo(3.6, -1.0, 3.2, -1.55);                                              // scalloped trailing edge, tip -> body
-  s.quadraticCurveTo(2.6, -0.95, 2.2, -1.75);
-  s.quadraticCurveTo(1.6, -1.05, 1.1, -1.85);
-  s.quadraticCurveTo(0.7, -1.2, 0.3, -1.4);
-  s.lineTo(0, -1.1); s.lineTo(0, 0.1);
-  return s;
+/** Feathered wing, root at the origin, extending along +X (mirror with side=-1). Feathers fan out behind the leading spar. */
+function buildWing(side, m) {
+  const g = new THREE.Group();
+  const spar = add(new THREE.BoxGeometry(5.0, 0.13, 0.22), m.gun, 2.5 * side, 0, 0, g);
+  for (let i = 0; i < 9; i++) {                                         // primary feathers, longest in the middle, angled like a raptor's
+    const x = 0.5 + i * 0.5, len = 2.5 - Math.abs(i - 3.2) * 0.17 - i * 0.08;
+    const f = add(new THREE.BoxGeometry(0.44, 0.035, len), m.feather, x * side, -0.02 - i * 0.004, 0.11 + len / 2, g); f.rotation.y = -side * (0.1 + i * 0.015);
+    add(new THREE.BoxGeometry(0.46, 0.04, 0.08), m.brass, x * side, 0, 0.1 + len * 0.78, g).rotation.y = f.rotation.y; // brass rib band
+  }
+  add(new THREE.BoxGeometry(1.4, 0.07, 0.8), m.olive, 0.9 * side, 0.03, 0.15, g);                            // root coverts
+  const tip = add(new THREE.ConeGeometry(0.1, 0.8, 6), m.gun, 5.35 * side, 0, 0, g); tip.rotation.z = -side * Math.PI / 2; // tip spike
+  // turbine nacelle on the wing
+  const nac = new THREE.Group(); nac.position.set(1.55 * side, -0.02, 0.5); g.add(nac);
+  add(new THREE.CylinderGeometry(0.34, 0.3, 1.5, 16), m.gun, 0, 0, 0, nac).rotation.x = Math.PI / 2;
+  const ring = add(new THREE.TorusGeometry(0.34, 0.05, 8, 18), m.brass, 0, 0, -0.76, nac);
+  add(new THREE.CylinderGeometry(0.26, 0.26, 0.04, 14), m.glass, 0, 0, -0.74, nac).rotation.x = Math.PI / 2;
+  return { g, nac };
 }
 
 export class Vulture {
   constructor() {
+    const m = mats();
     this.root = new THREE.Group(); this.body = new THREE.Group(); this.root.add(this.body); const B = this.body;
-    const suit = new THREE.MeshStandardMaterial({ color: 0x2f7a3c, roughness: 0.4, metalness: 0.5 });
-    const suitD = new THREE.MeshStandardMaterial({ color: 0x1b4a26, roughness: 0.5, metalness: 0.4 });
-    const skin = new THREE.MeshStandardMaterial({ color: 0x3f8a3e, roughness: 0.65, metalness: 0.1, side: THREE.DoubleSide });
-    const bone = new THREE.MeshStandardMaterial({ color: 0x22302a, roughness: 0.5, metalness: 0.6 });
-    const metal = new THREE.MeshStandardMaterial({ color: 0x9aa0a8, roughness: 0.35, metalness: 0.9 });
-    const eye = new THREE.MeshBasicMaterial({ color: 0xfff3a0, toneMapped: false });
-    const add = (geo, m, x, y, z, parent = B) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; parent.add(o); return o; };
-    // prone torso, legs, arms
-    add(new THREE.CapsuleGeometry(0.24, 0.8, 4, 12), suit, 0, 0, 0).rotation.x = Math.PI / 2;
-    add(new THREE.BoxGeometry(0.4, 0.18, 0.5), suitD, 0, 0.17, 0.0);                       // back plate
-    for (const s of [-1, 1]) { const leg = add(new THREE.CapsuleGeometry(0.1, 0.8, 3, 8), suit, s * 0.14, -0.02, 1.0); leg.rotation.x = Math.PI / 2 + 0.08; add(new THREE.BoxGeometry(0.16, 0.1, 0.34), suitD, s * 0.14, -0.05, 1.5); }
-    this.head = new THREE.Group(); this.head.position.set(0, 0.04, -0.78); B.add(this.head);
-    add(new THREE.SphereGeometry(0.19, 14, 12), suit, 0, 0, 0, this.head).scale.set(0.95, 1, 1.15);
-    for (const s of [-1, 1]) { const e = add(new THREE.BoxGeometry(0.09, 0.04, 0.04), eye, s * 0.08, 0.04, -0.2, this.head); e.rotation.z = -s * 0.3; e.castShadow = false; }
-    add(new THREE.ConeGeometry(0.06, 0.2, 6), suitD, 0, -0.04, -0.28, this.head).rotation.x = -Math.PI / 2;   // beak
-    // wings: flap about the body axis, sweep back, and twist for control
-    this.wings = [-1, 1].map((side) => {
-      const piv = new THREE.Group(); piv.position.set(side * 0.28, 0.08, -0.2); B.add(piv);
-      const sweep = new THREE.Group(); piv.add(sweep); const twist = new THREE.Group(); sweep.add(twist);
-      const geo = new THREE.ShapeGeometry(wingShape(), 10); geo.rotateX(-Math.PI / 2); if (side < 0) { geo.scale(-1, 1, 1); const ix = geo.index.array; for (let i = 0; i < ix.length; i += 3) { const t = ix[i + 1]; ix[i + 1] = ix[i + 2]; ix[i + 2] = t; } }
-      const m = new THREE.Mesh(geo, skin); m.castShadow = m.receiveShadow = true; twist.add(m);
-      // finger bones from the shoulder out to the scallop tips
-      for (const [x, z] of [[4.6, 0.25], [3.2, 1.55], [2.2, 1.75], [1.1, 1.85]]) {
-        const len = Math.hypot(x, z), b = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.04, len, 5), bone); b.geometry.rotateZ(Math.PI / 2); b.geometry.translate(len / 2, 0, 0);
-        b.rotation.y = -Math.atan2(z, x); if (side < 0) { b.rotation.y = Math.atan2(z, x) + Math.PI; } b.position.y = 0.01; twist.add(b);
-      }
-      return { piv, sweep, twist, side };
-    });
-    // jet thrusters on the back
-    this.flames = [];
+    // armoured torso, prone: head at -Z, back at +Y
+    add(new THREE.CapsuleGeometry(0.26, 0.7, 4, 12), m.olive, 0, 0, 0, B).rotation.x = Math.PI / 2;
+    add(new THREE.BoxGeometry(0.5, 0.12, 0.7), m.gun, 0, -0.2, -0.05, B);                                    // chest plate
+    add(new THREE.BoxGeometry(0.62, 0.3, 0.9), m.gun, 0, 0.26, 0.1, B);                                       // wing-mount spine block
     for (const s of [-1, 1]) {
-      add(new THREE.CylinderGeometry(0.1, 0.07, 0.4, 10), metal, s * 0.17, 0.2, 0.55).rotation.x = Math.PI / 2;
-      const fl = new THREE.Mesh(new THREE.ConeGeometry(0.1, 1.6, 10, 1, true), new THREE.MeshBasicMaterial({ color: 0xff9a3a, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
-      fl.geometry.rotateX(Math.PI / 2); fl.geometry.translate(0, 0, 0.8); fl.position.set(s * 0.17, 0.2, 0.78); B.add(fl); this.flames.push(fl);
+      add(new THREE.SphereGeometry(0.17, 10, 8), m.gun, s * 0.32, 0.02, -0.38, B);                              // shoulder pauldrons
+      const arm = add(new THREE.CapsuleGeometry(0.075, 0.6, 3, 8), m.olive, s * 0.34, -0.05, -0.85, B); arm.rotation.x = Math.PI / 2 - 0.15; arm.rotation.z = s * 0.12;
+      const leg = add(new THREE.CapsuleGeometry(0.1, 0.8, 3, 8), m.olive, s * 0.14, 0, 1.05, B); leg.rotation.x = Math.PI / 2 + 0.05;
+      add(new THREE.BoxGeometry(0.2, 0.1, 0.3), m.gun, s * 0.14, 0.0, 1.6, B);                                 // boot
+      for (let c = -1; c <= 1; c++) { const claw = add(new THREE.ConeGeometry(0.03, 0.34, 5), m.brass, s * 0.14 + c * 0.065, -0.03, 1.88, B); claw.rotation.x = Math.PI / 2 + 0.25; } // talons
     }
-    // landing talons
-    this.talons = new THREE.Group(); B.add(this.talons); this.legs = [];
-    [[0, -0.85, -0.9], [-0.9, -0.85, 0.8], [0.9, -0.85, 0.8]].forEach(([x, y, z], i) => {
-      const g = new THREE.Group(); g.position.set(x * 0.8, -0.1, z * 0.7); this.talons.add(g);
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.6, 6), metal); leg.position.y = -0.3; g.add(leg);
-      for (let c = -1; c <= 1; c++) { const claw = new THREE.Mesh(new THREE.ConeGeometry(0.025, 0.2, 5), metal); claw.position.set(c * 0.07, -0.62, 0.06); claw.rotation.x = Math.PI * 0.6; g.add(claw); }
-      this.legs.push({ g, x, y, z });
+    // helmet with round goggles
+    this.head = new THREE.Group(); this.head.position.set(0, 0.03, -0.82); B.add(this.head);
+    add(new THREE.SphereGeometry(0.2, 14, 12), m.leather, 0, 0, 0, this.head).scale.set(0.95, 1, 1.12);
+    for (const s of [-1, 1]) { add(new THREE.CylinderGeometry(0.075, 0.075, 0.06, 14), m.brass, s * 0.085, -0.02, -0.19, this.head).rotation.x = Math.PI / 2; add(new THREE.CylinderGeometry(0.058, 0.058, 0.07, 14), m.glass, s * 0.085, -0.02, -0.205, this.head).rotation.x = Math.PI / 2; }
+    add(new THREE.BoxGeometry(0.34, 0.03, 0.04), m.brass, 0, -0.02, -0.18, this.head);                        // goggle strap bridge
+    // rigid wings: attached at the spine block, spread; only a slight trim twist for control feedback
+    this.wings = [-1, 1].map((side) => {
+      const piv = new THREE.Group(); piv.position.set(side * 0.3, 0.28, 0.0); B.add(piv);
+      const twist = new THREE.Group(); piv.add(twist); const w = buildWing(side, m); twist.add(w.g); piv.rotation.z = side * 0.07; // slight dihedral
+      return { twist, side, nac: w.nac };
     });
+    // engine glow: turbine exhaust (wings) + two back thrusters; additive cones scaled by throttle
+    this.flames = [];
+    const flame = (parent, x, y, z, r, l) => {
+      const f = new THREE.Mesh(new THREE.ConeGeometry(r, l, 10, 1, true), new THREE.MeshBasicMaterial({ color: 0x7cc4ff, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
+      f.geometry.rotateX(Math.PI / 2); f.geometry.translate(0, 0, l / 2); f.position.set(x, y, z); parent.add(f); this.flames.push(f);
+      const c = new THREE.Mesh(new THREE.ConeGeometry(r * 0.5, l * 0.6, 8, 1, true), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+      c.geometry.rotateX(Math.PI / 2); c.geometry.translate(0, 0, l * 0.3); c.position.set(x, y, z); parent.add(c); this.flames.push(c);
+    };
+    for (const w of this.wings) flame(w.nac, 0, 0, 0.75, 0.24, 1.8);
+    for (const s of [-1, 1]) { add(new THREE.CylinderGeometry(0.1, 0.07, 0.4, 10), m.gun, s * 0.2, 0.28, 0.75, B).rotation.x = Math.PI / 2; flame(B, s * 0.2, 0.28, 0.95, 0.1, 1.2); }
     this.t = 0;
   }
   get eye() { return new THREE.Vector3(0, 0.22, -0.95); }
   setPilotVisible(v) { this.head.visible = v; }
 
-  update(dt, f, cockpit, occupied = true) {
+  update(dt, f, cockpit) {
     this.t += dt;
     this.root.position.copy(f.pos); this.root.quaternion.copy(f.quat);
-    const V = f.airspeed, parked = f.onGround && f.groundSpeed < 4 && f.throttle < 0.15;
-    const dive = smooth(70, 120, V), slow = 1 - smooth(18, 50, V);
-    const flapAmp = (0.12 + 0.4 * slow + 0.25 * f.throttle * (1 - dive)) * (f.crashed ? 0 : 1), hz = 2.2 + 2 * slow + f.throttle;
-    for (const w of this.wings) {
-      const fold = parked ? 1.25 : 0;
-      w.piv.rotation.z = w.side * (0.1 + Math.sin(this.t * hz * 6.283) * flapAmp * (parked ? 0 : 1) + fold + (f.onGround ? 0 : 0));
-      w.sweep.rotation.y = -w.side * (dive * 0.75 + (parked ? 0.5 : 0));                // wings sweep back in a dive / when parked
-      w.twist.rotation.x = -f.elev * 0.28 + w.side * f.ail * 0.35;                       // pitch together, roll differentially
-    }
-    for (const fl of this.flames) { fl.visible = f.throttle > 0.08 && !f.crashed; fl.scale.set(1, 1, (0.3 + f.throttle * 1.1) * (0.7 + Math.random() * 0.3)); }
-    this.talons.visible = f.onGround || f.agl < 25 && V < 40;
-    for (let i = 0; i < this.legs.length; i++) this.legs[i].g.position.y = -0.1 + (f.compress[i] || 0);
+    for (const w of this.wings) w.twist.rotation.x = -f.elev * 0.1 + w.side * f.ail * 0.12;   // tiny trim only: the wings are rigid
+    const th = f.crashed ? 0 : f.throttle, on = th > 0.04;
+    this.flames.forEach((fl, i) => { fl.visible = on; const base = i % 2 ? 0.55 : 1; fl.scale.set(1, 1, (0.2 + th * 1.0) * base * (0.85 + Math.random() * 0.15)); });
     this.head.rotation.y = -f.rud * 0.25; this.head.rotation.x = f.elev * 0.1;
-    this.setPilotVisible(occupied && !cockpit);
+    this.setPilotVisible(!cockpit);
   }
+}
+
+/** Folded-wing flight pack and shoulder armour for the on-foot character (attach to the character's spine). */
+export function createSuitPack() {
+  const m = mats(), g = new THREE.Group();
+  add(new THREE.BoxGeometry(0.42, 0.52, 0.2), m.gun, 0, 0.32, -0.28, g);
+  for (const s of [-1, 1]) {
+    const bundle = new THREE.Group(); bundle.position.set(s * 0.15, 0.5, -0.4); bundle.rotation.set(-0.35, 0, s * 0.18); g.add(bundle);
+    for (let i = 0; i < 6; i++) add(new THREE.BoxGeometry(0.05, 1.05 - i * 0.07, 0.2), m.feather, s * i * 0.05, 0.42 - i * 0.03, 0, bundle).rotation.z = s * i * 0.05; // folded feathers
+    add(new THREE.BoxGeometry(0.1, 1.1, 0.1), m.brass, s * -0.02, 0.4, 0.08, bundle);
+    add(new THREE.CylinderGeometry(0.09, 0.07, 0.5, 10), m.gun, s * 0.22, 0.05, -0.34, g);                                   // thruster pods
+    add(new THREE.SphereGeometry(0.13, 10, 8), m.gun, s * 0.27, 0.58, 0, g);                                                  // pauldrons
+  }
+  return g;
 }

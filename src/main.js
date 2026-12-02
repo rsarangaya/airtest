@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import * as W from './world.js';
-import { Flight, SPECS } from './flight.js';
+import { Flight, SuitFlight, SPECS } from './flight.js';
 import { Terrain, Water } from './terrain.js';
 import { Sky, SUN_DIR, HAZE } from './sky.js';
 import { Forest, Cities } from './scenery.js';
 import { Airfields } from './airfield.js';
 import { Plane, Aircraft, AIRCRAFT } from './plane.js';
-import { Vulture } from './vulture.js';
+import { Vulture, createSuitPack } from './vulture.js';
 import { Atmosphere, WEATHER_IDS } from './atmosphere.js';
 import { createCharacter } from './character.js';
 import { Input } from './input.js';
@@ -65,28 +65,30 @@ async function boot() {
   const fx = new FX(scene, camera, W.height);
   const physWorld = {
     height: W.height, normalAt: W.normalAt, surfaceAt: W.surfaceAt,
-    collide: (x, yb, z, r, yt) => airfields.collide(x, yb, z, r) || cities.collide(x, yb, z, r, yt),
+    collide: (x, yb, z, r, yt) => airfields.collide(x, yb, z, r, yt) || cities.collide(x, yb, z, r, yt),
   };
   const hud = new Hud(); const input = new Input(canvas); const sound = new Sound();
   // aircraft models are built lazily the first time a plane is chosen
   const models = {}; let plane = null;
   const makeModel = (id) => models[id] || (models[id] = (() => { const m = id === 'cessna' ? new Plane() : id === 'vulture' ? new Vulture() : new Aircraft(AIRCRAFT[id], SPECS[id]); scene.add(m.root); return m; })());
-  const flight = new Flight(physWorld);
+  const planeFlight = new Flight(physWorld), suitFlight = new SuitFlight(physWorld); let flight = planeFlight, pack = null;
+  const suitWorn = () => cfg.plane === 'vulture';
   const atmo = new Atmosphere({ scene, sky, sun, hemi, cities, onThunder: () => sound.thump(3) });
   atmo.setHour(cfg.hour); atmo.flow = cfg.flow; atmo.setWeather(cfg.weather);
   const lamp = new THREE.SpotLight(0xfff0d0, 0, 800, 0.3, 0.6, 1.1); scene.add(lamp, lamp.target); // landing light
   function setPlane(id) {
     if (!SPECS[id]) id = 'cessna';
     if (plane) plane.root.visible = false;
-    cfg.plane = id; flight.setSpec(id); plane = makeModel(id); plane.root.visible = true;
+    cfg.plane = id; flight = id === 'vulture' ? suitFlight : planeFlight; if (flight === planeFlight) flight.setSpec(id);
+    plane = makeModel(id); plane.root.visible = !suitWorn() || S.mode === 'flight'; if (pack) pack.visible = suitWorn();
   }
-  setPlane(cfg.plane);
   const player = createCharacter(); scene.add(player.group);
+  pack = createSuitPack(); player.spine.add(pack); pack.visible = suitWorn();
 
   // ------------------------------------------------------------------ game state
   const S = {
     mode: 'foot', cockpit: false, assist: cfg.assist | 0, flapsSet: 0, throttle: 0, started: false, paused: true, muted: false,
-    dest: B, light: true, clockT: 0, airTime: 0, wasGround: true, landedMsg: false, crashT: 0, t: 0, stillT: 0,
+    dest: B, light: true, clockT: 0, airTime: 0, wasGround: true, landedMsg: false, crashT: 0, t: 0, stillT: 0, suitLand: 0,
     foot: { pos: new THREE.Vector3(), speed: 0, face: 0, camYaw: Math.PI / 2, camPitch: 0.25, dist: 4.4, vel: new THREE.Vector3() },
     look: { yaw: 0, pitch: 0, idle: 0 },
     cam: { pos: new THREE.Vector3(), fwd: new THREE.Vector3(0, 0, -1), up: new THREE.Vector3(0, 1, 0), init: false, fov: 62 },
@@ -101,13 +103,13 @@ async function boot() {
     S.foot.pos.set(-110, A.alt, 395 + 7.8); S.foot.face = Math.PI; S.foot.camYaw = Math.PI * 0.62; S.foot.camPitch = 0.2; S.foot.speed = 0;
     hud.setMessage(''); hud.showFlight(false); resetWorld(); setMode('foot');
   }
-  function resetWorld() { fx.clear(); plane.root.visible = true; S.boom = 0; }
+  function resetWorld() { fx.clear(); plane.root.visible = !suitWorn() || S.mode === 'flight'; S.boom = 0; }
   function setMode(m) {
     S.mode = m; const flying = m === 'flight';
-    player.group.visible = !flying; plane.setPilotVisible(flying && !S.cockpit); hud.showFlight(flying);
+    player.group.visible = !flying; plane.setPilotVisible(flying && !S.cockpit); hud.showFlight(flying); plane.root.visible = !suitWorn() || flying;
     camera.near = flying ? 0.3 : 0.12; camera.updateProjectionMatrix();
     if (flying) { S.look.yaw = S.look.pitch = 0; }
-    $('nav').innerHTML = flying ? '' : `<b>On foot</b><span>Walk to the plane and press <kbd>F</kbd> to board</span>`;
+    $('nav').innerHTML = flying ? '' : suitWorn() ? `<b>On foot — Vulture suit</b><span>Walk outside and press <kbd>F</kbd> to fire the engines</span>` : `<b>On foot</b><span>Walk to the plane and press <kbd>F</kbd> to board</span>`;
     setShadowSize(flying ? 70 : 45);
   }
   function teleport(n) {
@@ -115,9 +117,11 @@ async function boot() {
     if (n === 1) { flight.reset(new THREE.Vector3(0, A.alt + cgh(), A.len / 2 - 80), 0); S.dest = B; }
     else if (n === 2) { const u = -(B.len / 2 - 60); flight.reset(new THREE.Vector3(B.x + fwdB[0] * u, B.alt + cgh(), B.z + fwdB[1] * u), B.heading); S.dest = A; }
     else { const u = -3300; flight.reset(new THREE.Vector3(B.x + fwdB[0] * u, B.alt + 300, B.z + fwdB[1] * u), B.heading, 38); S.dest = B; flight.flaps = 0.33; S.flapsSet = 1 / 3; S.throttle = 0.3; }
-    flight.throttle = S.throttle; S.crashT = 0; S.airTime = n === 3 ? 10 : 0; S.wasGround = n !== 3; S.landedMsg = false; S.cam.init = false;
+    if (suitWorn() && n < 3) flight.ignite(flight.pos.clone(), n === 1 ? 0 : B.heading);
+    flight.throttle = suitWorn() ? flight.throttle : S.throttle; S.crashT = 0; S.airTime = n === 3 ? 10 : 0; S.wasGround = n !== 3; S.landedMsg = false; S.cam.init = false;
     hud.setMessage(''); resetWorld(); setMode('flight');
   }
+  setPlane(cfg.plane);
   respawn();
 
   // ------------------------------------------------------------------ settings, saves, menu
@@ -209,7 +213,7 @@ async function boot() {
     if (input.hitA('light')) { S.light = !S.light; hud.toast(S.light ? 'Landing light on' : 'Landing light off', 1200); }
     if (input.hitA('timeSkip')) { atmo.setHour(atmo.hour + 3); cfg.hour = atmo.hour; hud.toast('Time ' + atmo.clock, 1400); }
     if (input.hitA('weather')) { const i = (WEATHER_IDS.indexOf(atmo.weather) + 1) % WEATHER_IDS.length; atmo.setWeather(WEATHER_IDS[i]); cfg.weather = WEATHER_IDS[i]; hud.toast('Weather: ' + WEATHER_IDS[i], 1600); }
-    if (input.hitA('view')) { S.cockpit = !S.cockpit; if (S.mode === 'flight') plane.setPilotVisible(!S.cockpit); }
+    if (input.hitA('view')) { if (suitWorn()) hud.toast('No cockpit — you are the suit', 1400); else { S.cockpit = !S.cockpit; if (S.mode === 'flight') plane.setPilotVisible(!S.cockpit); } }
 
     // mouse look
     const sens = 0.0023 * cfg.sens, inv = cfg.invertY ? -1 : 1;
@@ -250,18 +254,21 @@ async function boot() {
     F.pos.x += F.vel.x * dt; F.pos.z += F.vel.z * dt;
     // collisions: hangar/tower walls, plane fuselage
     for (let i = 0; i < 2; i++) { const h = airfields.collide(F.pos.x, F.pos.y, F.pos.z, 0.42); if (h) { F.pos.x += h.nx * h.pen; F.pos.z += h.nz * h.pen; } }
-    collidePlane(F);
+    if (!suitWorn()) collidePlane(F);
     F.pos.y = W.height(F.pos.x, F.pos.z);
     const sp = Math.hypot(F.vel.x, F.vel.z);
     player.group.position.copy(F.pos); player.group.rotation.y = F.face; player.update(dt, sp);
 
     // enter plane
+    const suit = suitWorn();
+    const inHangar = F.pos.x > -124 && F.pos.x < -92 && Math.abs(F.pos.z - 395) < 19; // no lift-off under a roof
     const dPlane = _v.copy(F.pos).sub(flight.pos).setY(0).length();
-    const canEnter = dPlane < Math.max(6.2, flight.spec.radius + 2) && !flight.crashed;
-    hud.setPrompt(canEnter ? 'Press F to board' : '');
+    const canEnter = suit ? !inHangar : dPlane < Math.max(6.2, flight.spec.radius + 2) && !flight.crashed;
+    hud.setPrompt(suit ? (inHangar ? 'Walk outside to fire the engines' : 'Press F to fire the engines') : canEnter ? 'Press F to board' : '');
     if (canEnter && input.hitA('interact')) {
+      if (suit) { flight.ignite(new THREE.Vector3(F.pos.x, F.pos.y + flight.spec.cgh, F.pos.z), Math.PI - F.face); S.throttle = flight.throttle; S.suitLand = 0; }
       S.mode = 'flight'; setMode('flight'); S.cam.init = false; hud.setPrompt('');
-      hud.toast('Throttle: Shift/Ctrl · Release brakes · Roll down the runway and pull back gently at ~50 kt', 5200);
+      hud.toast(suit ? 'W/S lean · A/D turn · Shift up · Ctrl down · lean forward to fly · F near the ground to land' : 'Throttle: Shift/Ctrl · Release brakes · Roll down the runway and pull back gently at ~50 kt', 5200);
     }
     // foot camera
     const target3 = _v.set(F.pos.x, F.pos.y + 1.45, F.pos.z);
@@ -295,17 +302,24 @@ async function boot() {
   // -------------------------------------------------- flying
   function updateFlight(dt) {
     // throttle
-    if (input.on('throttleUp')) S.throttle = Math.min(1, S.throttle + dt * 0.55);
-    if (input.on('throttleDown')) S.throttle = Math.max(0, S.throttle - dt * 0.55);
-    if (input.hitA('flaps')) { S.flapsSet = ((Math.round(S.flapsSet * 3) + 1) % 4) / 3; hud.toast('Flaps ' + ['UP', '10°', '20°', '30°'][Math.round(S.flapsSet * 3)], 1200); }
-    if (input.hitA('assist')) { S.assist = (S.assist + 1) % 3; hud.toast(['Assist OFF — full manual control', 'Assist: wings level', 'Assist: full (level + pitch hold)'][S.assist], 1800); }
+    const suit = suitWorn(), climb = (input.on('throttleUp') ? 1 : 0) - (input.on('throttleDown') ? 1 : 0);
+    if (!suit) { if (climb > 0) S.throttle = Math.min(1, S.throttle + dt * 0.55); if (climb < 0) S.throttle = Math.max(0, S.throttle - dt * 0.55); }
+    if (input.hitA('flaps') && !suit) { S.flapsSet = ((Math.round(S.flapsSet * 3) + 1) % 4) / 3; hud.toast('Flaps ' + ['UP', '10°', '20°', '30°'][Math.round(S.flapsSet * 3)], 1200); }
+    if (input.hitA('assist') && !suit) { S.assist = (S.assist + 1) % 3; hud.toast(['Assist OFF — full manual control', 'Assist: wings level', 'Assist: full (level + pitch hold)'][S.assist], 1800); }
     const ramp = (cur, tgt, up, down) => { const r = tgt !== 0 && (cur === 0 || (Math.sign(tgt) === Math.sign(cur) && Math.abs(tgt) > Math.abs(cur))) ? up : down; return cur + clamp(tgt - cur, -r * dt, r * dt); };
     const inv = cfg.invertY ? -1 : 1;
-    ctl.pitch = ramp(ctl.pitch, input.axisA('forward', 'back') * inv, 1.7, 4); ctl.roll = ramp(ctl.roll, input.axisA('left', 'right'), 2.4, 4.5); ctl.yaw = ramp(ctl.yaw, input.axisA('rudderL', 'rudderR'), 3, 5);
+    const rp = suit ? [4, 6] : [1.7, 4], rr = suit ? [4, 6] : [2.4, 4.5], ry = suit ? [4, 6] : [3, 5];
+    ctl.pitch = ramp(ctl.pitch, input.axisA('forward', 'back') * inv, rp[0], rp[1]); ctl.roll = ramp(ctl.roll, input.axisA('left', 'right'), rr[0], rr[1]); ctl.yaw = ramp(ctl.yaw, input.axisA('rudderL', 'rudderR'), ry[0], ry[1]);
     const pitch = ctl.pitch, roll = ctl.roll, yaw = ctl.yaw;
-    const inp = { pitch, roll, yaw, steer: clamp(yaw + roll, -1, 1), throttle: S.throttle, brake: input.on('brake') ? 1 : 0, flaps: S.flapsSet, assist: S.assist };
+    const inp = { climb, pitch, roll, yaw, steer: clamp(yaw + roll, -1, 1), throttle: S.throttle, brake: input.on('brake') ? 1 : 0, flaps: S.flapsSet, assist: S.assist };
     const wasGround = flight.onGround;
     flight.step(dt, inp);
+    if (suit) {
+      S.throttle = flight.throttle;
+      const low = flight.onGround || flight.agl < 2.5;
+      if (low && flight.hy > 0.8 && flight.groundSpeed < 4 && !flight.crashed && (climb <= 0) && (input.hitA('interact') || (flight.onGround && (S.suitLand += dt) > 0.6))) { landOnFoot(); return; }
+      if (!(flight.onGround && climb <= 0)) S.suitLand = 0;
+    }
     if (flight.crashed && !S.crashT) onCrash();
     if (S.crashT) { S.crashT += dt; if (S.crashT > 7) respawn(); }
 
@@ -325,7 +339,7 @@ async function boot() {
     } else S.stillT = 0;
     if (!flight.onGround && flight.agl > 15) { if (!S.wasAirborne) stats.flights++; S.wasAirborne = true; S.landedMsg = false; }
     // exit
-    const canExit = flight.onGround && flight.groundSpeed < 2.5 && !flight.crashed;
+    const canExit = !suit && flight.onGround && flight.groundSpeed < 2.5 && !flight.crashed;
     hud.setPrompt(canExit ? 'Press F to get out' : '');
     if (canExit && input.hitA('interact')) {
       _v.set(flight.spec.exit[0], 0, flight.spec.exit[1]).applyQuaternion(flight.quat); S.foot.pos.set(flight.pos.x + _v.x, 0, flight.pos.z + _v.z); S.foot.pos.y = W.height(S.foot.pos.x, S.foot.pos.z);
@@ -338,6 +352,12 @@ async function boot() {
     S.heading = flight.heading;
   }
 
+  /** Suit pilot touches down upright: switch back to walking right where he stands. */
+  function landOnFoot() {
+    const F = S.foot; F.pos.set(flight.pos.x, 0, flight.pos.z); F.pos.y = W.height(F.pos.x, F.pos.z);
+    F.face = Math.PI - flight.heading; F.camYaw = flight.heading; F.camPitch = 0.2; F.vel.set(0, 0, 0); F.speed = 0;
+    S.cam.init = false; stats.landings++; setMode('foot'); hud.setPrompt(''); hud.setMessage('');
+  }
   function onCrash() {
     S.crashT = 0.001; stats.crashes++; sound.thump(4);
     hud.setMessage(`CRASHED<small>${flight.crashed} — respawning (or press Backspace)</small>`, 'bad');
@@ -352,7 +372,7 @@ async function boot() {
     const C = S.cam, f = flight, speed = f.airspeed;
     // camera frame follows the plane with lag (heading/pitch tightly, roll loosely)
     const pf = f.forward(_v);
-    const pu = _v2.set(0, 1, 0).applyQuaternion(f.quat);
+    const pu = f.camUp(_v2);
     if (!C.init) { C.fwd.copy(pf); C.up.copy(pu); C.pos.copy(f.pos); C.init = true; }
     if (S.cockpit) {
       const eye = _cE.copy(plane.eye).applyQuaternion(f.quat).add(f.pos);
@@ -421,7 +441,7 @@ async function boot() {
   }
 
   renderer.setAnimationLoop(frame);
-  window.__game = { cfg, atmo, applySettings, S, flight, get plane() { return plane; }, camera, scene, terrain, renderer, teleport, hud, respawn, input, resume: () => { S.started = true; S.paused = false; $('overlay').style.display = 'none'; document.body.classList.add('playing'); } };
+  window.__game = { cfg, atmo, applySettings, S, get flight() { return flight; }, get plane() { return plane; }, camera, scene, terrain, renderer, teleport, hud, respawn, input, resume: () => { S.started = true; S.paused = false; $('overlay').style.display = 'none'; document.body.classList.add('playing'); } };
 }
 
 const fail = (e) => { console.error(e); $('overlay').style.display = 'flex'; setStatus('Error: ' + (e && e.message ? e.message : e) + ' — try adding ?gl to the URL', 0); };

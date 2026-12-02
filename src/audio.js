@@ -30,7 +30,7 @@ export class Sound {
     const eng = crashed ? 0 : 1;
     let f = (rpm / 60) * 2, lpf = 500 + throttle * 900, gain = 0.12 + throttle * 0.16, nz = 0.02 + throttle * 0.07; // 4-cyl 4-stroke firing frequency
     if (kind === 'jet') { f = 70 + throttle * 50; lpf = 900 + throttle * 3500; gain = 0.14 + throttle * 0.2; nz = 0.08 + throttle * 0.2; }
-    else if (kind === 'wing') { f = 200 + throttle * 260; lpf = 1500 + throttle * 2000; gain = 0.08 + throttle * 0.1; nz = 0.05 + throttle * 0.1; }
+    else if (kind === 'wing' || kind === 'suit') { f = 200 + throttle * 260; lpf = 1500 + throttle * 2000; gain = 0.08 + throttle * 0.1; nz = 0.05 + throttle * 0.1; }
     this.eng.o[0].frequency.setTargetAtTime(f, t, k); this.eng.o[1].frequency.setTargetAtTime(f * 1.008, t, k); this.eng.o[2].frequency.setTargetAtTime(f * 0.5, t, k);
     this.eng.lp.frequency.setTargetAtTime(lpf, t, k);
     this.eng.g.gain.setTargetAtTime(gain * att * eng, t, k);

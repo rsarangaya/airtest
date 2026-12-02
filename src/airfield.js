@@ -38,21 +38,23 @@ export class Airfields {
     for (const a of W.AIRFIELDS) this.fields[a.id] = this.buildField(a);
   }
 
-  addObstacle(group, lx, lz, hx, hz, maxY = 50) {
+  addObstacle(group, lx, lz, hx, hz, maxY = 50, minY) {
     const v = new THREE.Vector3(lx, 0, lz).applyMatrix4(group.matrixWorld);
     const ry = group.rotation.y, c = Math.cos(ry), s = Math.sin(ry);
-    this.obstacles.push({ cx: v.x, cz: v.z, c, s, hx, hz, maxY: group.position.y + maxY });
+    this.obstacles.push({ cx: v.x, cz: v.z, c, s, hx, hz, maxY: group.position.y + maxY, minY: minY === undefined ? undefined : group.position.y + minY });
   }
 
   /** Circle (x,z,r) vs oriented boxes -> push-out info or null. */
-  collide(x, yBottom, z, r) {
+  collide(x, yBottom, z, r, yTop) {
     for (const o of this.obstacles) {
       if (yBottom > o.maxY) continue;
+      if (o.minY !== undefined && (yTop === undefined || yTop < o.minY)) continue; // roof: only things up at roof height hit it
       const dx = x - o.cx, dz = z - o.cz;
       const lx = dx * o.c - dz * o.s, lz = dx * o.s + dz * o.c;      // world -> box local
       const qx = Math.max(-o.hx, Math.min(o.hx, lx)), qz = Math.max(-o.hz, Math.min(o.hz, lz));
       let ex = lx - qx, ez = lz - qz, d = Math.hypot(ex, ez);
       if (d >= r) continue;
+      if (o.minY !== undefined) return { nx: 0, nz: 0, pen: 0, solid: true };
       let nx, nz, pen;
       if (d < 1e-5) { // centre inside the box: leave through the nearest face
         const px = o.hx - Math.abs(lx), pz = o.hz - Math.abs(lz);
@@ -112,6 +114,7 @@ export class Airfields {
     hangar.position.set(-108 - a.x, 0, 395 - a.z); g.add(hangar); g.updateMatrixWorld(true);
     f.hangar = hangar;
     const D = 30, Wd = 36, dw = 30;
+    this.addObstacle(g, -108 - a.x, 395 - a.z, D / 2, Wd / 2, 16, 9);                               // roof
     this.addObstacle(g, -108 - D / 2 - a.x, 395 - a.z, 0.4, Wd / 2, 8);
     this.addObstacle(g, -108 - a.x, 395 - Wd / 2 - a.z, D / 2, 0.4, 8);
     this.addObstacle(g, -108 - a.x, 395 + Wd / 2 - a.z, D / 2, 0.4, 8);
