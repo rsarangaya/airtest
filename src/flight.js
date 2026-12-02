@@ -60,7 +60,7 @@ export const SPECS = {
   },
   vulture: { // worn flight suit: not an aircraft. Thrust-vectored body with rigid wings; see SuitFlight below.
     ...BASE, name: 'Vulture Flight Suit', desc: 'Engine-powered winged suit. Walk around normally, fire the engines to hover, then lean into a dive.', stats: { speed: 3, agility: 5, ease: 3 },
-    engine: 'suit', pfactor: 0, thrustStatic: 6200, thrustFall: 170, slip: 0,
+    engine: 'suit', pfactor: 0, thrustStatic: 10000, thrustFall: 420, slip: 0,
     mass: 220, S: 13, b: 9, c: 1.5, CL0: 0.4, CLa: 4.8, aStall: 0.5, CD0: 0.05, K: 0.05,
     wheels: [{ name: 'footL', p: V3(-0.2, 0, 1.4), k: 14000, c: 2600 }, { name: 'footR', p: V3(0.2, 0, 1.4), k: 14000, c: 2600 }],
     hard: [V3(0, 0, -1.3), V3(-4.4, 0.3, 0.4), V3(4.4, 0.3, 0.4), V3(0, -0.4, 0), V3(0, 0.4, 0.6)], maxStroke: 0.3,
@@ -362,24 +362,25 @@ export class SuitFlight extends Flight {
 
     // attitude: rate command, holds when released
     const k = Math.min(1, dt * 7);
-    w.x += (input.pitch * 1.7 - w.x) * k; w.y += (-input.yaw * 1.3 - w.y) * k; w.z += (-input.roll * 2.4 - w.z) * k;
     _f.set(0, 0, -1).applyQuaternion(q); const hy = _f.y; this.hy = hy;
+    const climb = input.climb || 0, wp = 1 - smooth(0.3, 0.55, hy); // wp: 0 upright .. 1 prone
+    w.x += ((input.pitch + climb * 0.6 * wp) * 1.7 - w.x) * k; w.y += (-input.yaw * 1.3 - w.y) * k; w.z += (-input.roll * 2.4 - w.z) * k; // shift/ctrl also pitch up/down while flying prone
 
     // throttle: hover-hold while upright (climb/descend keys set a vertical speed), manual throttle when prone
-    const Tmax = P.thrustStatic * Math.pow(rho / 1.225, 0.8), climb = input.climb || 0;
+    const Tmax = P.thrustStatic * Math.pow(rho / 1.225, 0.8);
     if (hy > 0.55) {
       const vsT = climb > 0 ? 8 : climb < 0 ? -Math.min(6, 0.8 + Math.max(this.agl, 0) * 0.5) : 0; // descending flares into a soft touchdown
       const need = P.mass * (G + clamp((vsT - this.vel.y) * 3, -9, 12)) / Math.max(hy, 0.5);
       this.throttle += (clamp(need / Tmax, 0, 1) - this.throttle) * Math.min(1, dt * 6); this.manual = this.throttle;
-    } else if (hy < 0.35) {
-      this.manual = clamp(this.manual + climb * 0.55 * dt, 0, 1); this.throttle += (this.manual - this.throttle) * Math.min(1, dt * 4);
+    } else if (hy < 0.35) { // prone: cruise thrust, Space = boost (shift/ctrl steer the wing turbines up/down below)
+      this.manual = input.brake ? 1 : 0.65; this.throttle += (this.manual - this.throttle) * Math.min(1, dt * 3);
     } else { // leaning over: push to cruise thrust so the wings come on line before the hover-hold lets go
       this.throttle += (Math.max(this.throttle, this.agl < 15 ? 0.95 : 0.65) - this.throttle) * Math.min(1, dt * 4); this.manual = this.throttle;
     }
     this.rpm += ((700 + this.throttle * 2200) - this.rpm) * Math.min(1, dt * 3);
 
     // forces: thrust along the head, rigid-wing lift/drag, gravity
-    const T = this.throttle * Tmax * Math.max(0.3, 1 - V / P.thrustFall);
+    const T = this.throttle * Tmax * Math.max(0.3, 1 - V / P.thrustFall) * (input.brake && hy < 0.55 ? 1.7 : 1);
     const ap = alpha + P.CL0 / P.CLa;
     const CL = clamp(P.CLa * Math.sin(clamp(ap, -1.2, 1.2)), -1.7, 1.7) * (1 - 0.5 * smooth(0.5, 0.9, Math.abs(ap)));
     const CD = P.CD0 + P.K * CL * CL + 1.0 * Math.sin(ap) * Math.sin(ap) * smooth(0.4, 0.8, Math.abs(ap)) + 0.5 * Math.sin(beta) * Math.sin(beta);
@@ -390,6 +391,7 @@ export class SuitFlight extends Flight {
       _F.addScaledVector(liftDir, qd * P.S * CL).addScaledVector(vhat, -qd * P.S * CD).addScaledVector(right, -P.CYb * beta * qd * P.S);
     }
     _F.addScaledVector(_f, T); _F.y -= P.mass * G;
+    if (climb) _F.y += P.mass * clamp((climb * 12 - this.vel.y) * 2, -14, 14) * wp; // vectored turbines: up/down in any attitude
     if (hy > 0.55 && V < 20) { const d = Math.exp(-dt * 0.3); this.vel.x *= d; this.vel.z *= d; } // hovering bleeds off drift
 
     // feet on the ground

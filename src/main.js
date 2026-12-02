@@ -268,7 +268,7 @@ async function boot() {
     if (canEnter && input.hitA('interact')) {
       if (suit) { flight.ignite(new THREE.Vector3(F.pos.x, F.pos.y + flight.spec.cgh, F.pos.z), Math.PI - F.face); S.throttle = flight.throttle; S.suitLand = 0; }
       S.mode = 'flight'; setMode('flight'); S.cam.init = false; hud.setPrompt('');
-      hud.toast(suit ? 'W/S lean · A/D turn · Shift up · Ctrl down · lean forward to fly · F near the ground to land' : 'Throttle: Shift/Ctrl · Release brakes · Roll down the runway and pull back gently at ~50 kt', 5200);
+      hud.toast(suit ? 'W lean forward to fly · S lean back to hover · Shift up / Ctrl down · Space boost · A/D turn · F near the ground to land' : 'Throttle: Shift/Ctrl · Release brakes · Roll down the runway and pull back gently at ~50 kt', 5200);
     }
     // foot camera
     const target3 = _v.set(F.pos.x, F.pos.y + 1.45, F.pos.z);
