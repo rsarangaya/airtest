@@ -69,6 +69,7 @@ export class Menu {
       } else if (this.tab === 'graphics') {
         h += `<div class="row"><label>Renderer</label><div class="seg">${[['webgl', 'WebGL2 (stable)'], ['webgpu', 'WebGPU (experimental)']].map(([v, n]) => `<button data-a="set" data-k="renderer" data-v="${v}" class="${S.renderer === v ? 'on' : ''}">${n}</button>`).join('')}</div></div><p class="hint">Renderer changes apply after a page reload. Both request the high-performance GPU.</p>
         <div class="row"><label>Resolution scale</label><div class="seg">${[0.75, 1, 1.25, 1.5, 1.75, 2].map((v) => `<button data-a="set" data-k="pixelRatio" data-v="${v}" class="${S.pixelRatio === v ? 'on' : ''}">${v}×</button>`).join('')}</div></div>
+        <div class="row"><label>Capture browser shortcuts while playing (goes fullscreen; Ctrl+W, Win key... work again when paused)</label><input type="checkbox" ${S.captureKeys ? 'checked' : ''} data-s="captureKeys"></div>
         <div class="row"><label>Auto resolution (drops scale when FPS is low)</label><input type="checkbox" ${S.autoRes ? 'checked' : ''} data-s="autoRes"></div>
         <div class="row"><label>Shadows</label><input type="checkbox" ${S.shadows ? 'checked' : ''} data-s="shadows"></div>
         <div class="row"><label>Tree density</label><input type="range" min="0" max="1" step="0.1" value="${S.trees}" data-s="trees"><output>${Math.round(S.trees * 100)}%</output></div>

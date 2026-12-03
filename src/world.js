@@ -152,6 +152,15 @@ export function surfaceAt(x, z) {
   return 0;
 }
 
+/** Ground the wheels roll on: height plus micro-bumps. kind: 1 = paved, 0 = mowed airfield grass, 2 = wild terrain (rough, soft). */
+export const G = { kind: 0 };
+export function heightGround(x, z) {
+  const h = sampleHeight(x, z, 20), air = S.air;
+  if (surfaceAt(x, z) === 1) { G.kind = 1; return h; }
+  if (air > 0.5) { G.kind = 0; return h + 0.03 * vnoise(x / 3, z / 3); }
+  G.kind = 2; return h + 0.17 * vnoise(x / 2.7, z / 2.7) + 0.13 * vnoise(x / 9, z / 9);
+}
+
 export function forestMask(x, z) {
   const f = vnoise(x / 900 + 5.5, z / 900 - 3.3) * 0.65 + vnoise(x / 260, z / 260) * 0.35;
   return smooth(-0.1, 0.22, f);

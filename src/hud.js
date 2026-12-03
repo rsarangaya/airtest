@@ -6,7 +6,7 @@ const deg = (r) => ((r * 180 / Math.PI) % 360 + 360) % 360;
 export class Hud {
   constructor() {
     const $ = (id) => document.getElementById(id);
-    this.el = { speed: $('i-speed'), alt: $('i-alt'), vs: $('i-vs'), hdg: $('i-hdg'), thr: $('i-thr'), flaps: $('i-flaps'), msg: $('msg'), toast: $('toast'), nav: $('nav'), prompt: $('prompt'), flight: $('flight'), stall: $('stall'), g: $('i-g'), assist: $('i-assist'), gear: $('i-gear') };
+    this.el = { speed: $('i-speed'), alt: $('i-alt'), vs: $('i-vs'), hdg: $('i-hdg'), thr: $('i-thr'), flaps: $('i-flaps'), msg: $('msg'), toast: $('toast'), nav: $('nav'), prompt: $('prompt'), flight: $('flight'), stall: $('stall'), g: $('i-g'), assist: $('i-assist'), gear: $('i-gear'), trim: $('i-trim') };
     this.att = $('att'); this.mini = $('mini');
     this.actx = this.att.getContext('2d'); this.mctx = this.mini.getContext('2d');
     this.mapCanvas = null; this.toastT = 0; this.acc = 0;
@@ -53,7 +53,7 @@ export class Hud {
     e.hdg.textContent = String(Math.round(deg(f.heading))).padStart(3, '0');
     e.thr.style.height = Math.round(f.throttle * 100) + '%';
     e.flaps.textContent = ['UP', '10°', '20°', '30°'][Math.round(ctx.flapsSet * 3)];
-    e.g.textContent = f.gLoad.toFixed(1) + ' G';
+    e.g.textContent = f.gLoad.toFixed(1) + ' G'; e.trim.textContent = 'TRIM ' + (ctx.trim >= 0 ? '+' : '') + Math.round(ctx.trim * 100);
     e.assist.textContent = ['ASSIST OFF', 'ASSIST: LEVEL', 'ASSIST: FULL'][ctx.assist | 0]; e.assist.className = ctx.assist ? 'on' : '';
     e.stall.style.opacity = f.stallWarn && !f.crashed ? 1 : 0;
     e.gear.textContent = f.onGround ? 'ON GROUND' : 'AIRBORNE';

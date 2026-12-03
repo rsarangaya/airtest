@@ -2,10 +2,11 @@ import { normalizeCode } from './settings.js';
 
 export class Input {
   constructor(canvas) {
-    this.bind = {}; this.capture = null; this.keys = new Set(); this.pressed = new Set(); this.mx = 0; this.my = 0; this.locked = false; this.canvas = canvas;
+    this.bind = {}; this.capture = null; this.block = false; this.keys = new Set(); this.pressed = new Set(); this.mx = 0; this.my = 0; this.locked = false; this.canvas = canvas;
     addEventListener('keydown', (e) => {
       const code = normalizeCode(e.code);
       if (this.capture) { e.preventDefault(); const cb = this.capture; this.capture = null; cb(code); return; } // key-rebind mode
+      if (this.block && code !== 'F12' && code !== 'Escape') e.preventDefault(); // while playing, swallow browser shortcuts (Ctrl+S, Ctrl+D, F5 ...)
       if (code === 'Tab' || code.startsWith('Arrow') || code === 'Space') e.preventDefault();
       if (!e.repeat) this.pressed.add(code);
       this.keys.add(code);

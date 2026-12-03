@@ -18,7 +18,7 @@ const BASE = {
   Clp: -0.47, Clb: -0.089, Clda: 0.178,
   Cnb: 0.075, Cnr: -0.25, Cndr: 0.12, Cnda: 0.03, CYb: 0.31,
   maxElev: 0.40, maxAil: 0.30, maxRud: 0.42, slip: 500,
-  thrustStatic: 5200, power: 240000,
+  thrustStatic: 3300, power: 150000,
   wheels: [ // contact points (bottom of tyre), spring k, damping c
     { name: 'nose', p: V3(0, -1.4, -1.95), k: 55000, c: 5500, steer: true },
     { name: 'left', p: V3(-1.1, -1.4, 0.25), k: 85000, c: 8000, brake: true },
@@ -34,7 +34,7 @@ export const SPECS = {
     ...BASE, name: 'Kestrel X', desc: 'Light aerobatic plane. Twitchy and powerful, happy upside down.', stats: { speed: 3, agility: 5, ease: 3 },
     mass: 760, S: 10.5, b: 7.4, c: 1.45, Ixx: 650, Iyy: 900, Izz: 480, CL0: 0.0, CLa: 4.4, aStall: 0.46, CD0: 0.028, K: 0.06,
     Cm0: 0.055, Cma: -1.0, Cmq: -16, Cmde: 1.1, maxElev: 0.45, Clp: -0.5, Clb: -0.05, Clda: 0.18, maxAil: 0.45, Cnb: 0.09, Cndr: 0.14, maxRud: 0.45,
-    thrustStatic: 4600, power: 210000,
+    thrustStatic: 4000, power: 180000,
     wheels: [
       { name: 'nose', p: V3(0, -1.25, -1.6), k: 45000, c: 4500, steer: true },
       { name: 'left', p: V3(-1.0, -1.25, 0.2), k: 70000, c: 6500, brake: true },
@@ -156,7 +156,7 @@ export class Flight {
         if (alpha > 0.30) pitchCmd -= (alpha - 0.30) * 4;
       } else this.holdPitch = null;
     } else this.holdPitch = null;
-    pitchCmd = clamp(pitchCmd, -1, 1); rollCmd = clamp(rollCmd, -1, 1); yawCmd = clamp(yawCmd, -1, 1);
+    pitchCmd = clamp(pitchCmd + (input.trim || 0), -1, 1); rollCmd = clamp(rollCmd, -1, 1); yawCmd = clamp(yawCmd, -1, 1);
 
     // smooth control surfaces (rate limited)
     const rate = (cur, tgt, r) => cur + clamp(tgt - cur, -r * dt, r * dt);
@@ -181,11 +181,12 @@ export class Flight {
       const plate = Math.sin(2 * absA) * 1.0;
       CLw = Math.sign(ap) * (post + (plate - post) * smooth(0.35, 0.9, ex));
     }
-    const CL = CLw + 0.55 * this.flaps;
+    const ghc = this.world.height(this.pos.x, this.pos.z), hw = Math.max(this.pos.y - ghc - P.cgh * 0.8, 0), gev = Math.exp(-hw / (0.3 * P.b)); // ground effect factor 1 -> 0 as the wing climbs away
+    const CL = (CLw + 0.55 * this.flaps) * (1 + 0.14 * gev);
     const stallBlend = smooth(as - 0.06, as + 0.1, absA);
     this.stalled = stallBlend > 0.4 && V > 5;
     this.stallWarn = (ap > as - 0.07) && V > 8 && !this.onGround;
-    let CD = P.CD0 + P.K * CL * CL + 0.07 * this.flaps + stallBlend * 1.1 * Math.sin(ap) * Math.sin(ap) + 0.6 * Math.sin(beta) * Math.sin(beta);
+    let CD = P.CD0 + P.K * (1 - 0.45 * gev) * CL * CL + 0.07 * this.flaps + stallBlend * 1.1 * Math.sin(ap) * Math.sin(ap) + 0.6 * Math.sin(beta) * Math.sin(beta);
 
     _F.set(0, 0, 0);
     if (V > 1.5) {
@@ -225,15 +226,16 @@ export class Flight {
     // ---- landing gear & ground
     let contacts = 0, worstStroke = 0;
     const steerIn = input.steer;
-    const steerAngle = steerIn * 0.52 / (1 + this.groundSpeed / 14);
+    const steerAngle = steerIn * 0.52 / (1 + this.groundSpeed / 6);   // nose-wheel steering fades quickly with speed
     this.steerAngle = steerAngle;
-    const gT = _gT.set(0, 0, 0), low = this.pos.y - this.world.height(this.pos.x, this.pos.z) < 45; // nothing to touch when high up
+    const gT = _gT.set(0, 0, 0), low = this.pos.y - ghc < 45; // nothing to touch when high up
     for (let i = 0; i < P.wheels.length; i++) {
       const wh = P.wheels[i];
       if (!low) { this.compress[i] = 0; continue; }
       _r.copy(wh.p).applyQuaternion(q);            // CG -> wheel (world orientation)
       const px = this.pos.x + _r.x, py = this.pos.y + _r.y, pz = this.pos.z + _r.z;
-      const gh = this.world.height(px, pz);
+      const gh = this.world.heightGround ? this.world.heightGround(px, pz) : this.world.height(px, pz);
+      const gk = this.world.heightGround ? this.world.G.kind : this.world.surfaceAt(px, pz) === 1 ? 1 : 0;
       const d = gh - py;
       if (d <= 0) { this.compress[i] += (0 - this.compress[i]) * Math.min(1, dt * 20); continue; }
       contacts++;
@@ -255,12 +257,11 @@ export class Flight {
       _f.addScaledVector(_n, -_f.dot(_n)).normalize();
       _l.crossVectors(_n, _f).normalize();           // lateral (right-hand)
       const vf = vp.dot(_f), vl = vp.dot(_l);
-      const paved = this.world.surfaceAt(px, pz) === 1;
-      let mu = paved ? 0.9 : 0.55;
-      let rolling = paved ? 0.018 : 0.075;
+      let mu = gk === 1 ? 0.9 : gk === 0 ? 0.6 : 0.5;
+      let rolling = gk === 1 ? 0.018 : gk === 0 ? 0.08 : 0.24;   // wild terrain: long grass and soft ground drag the wheels, you can barely get up to flying speed   // asphalt / mowed grass / long wild grass
       if (wh.skid) { mu = 0.3; rolling = 0.3; }
       if (wh.mu) mu = wh.mu; if (wh.roll) rolling = wh.roll;
-      if (wh.brake) rolling += input.brake * 0.55;
+      if (wh.brake) rolling += input.brake * 0.28;
       if (this.throttle < 0.12 && Math.abs(vf) < 1.2 && wh.brake && input.brake >= 0) rolling = Math.max(rolling, 0.8); // parking brake
       const Ff = -Math.tanh(vf / 0.6) * rolling * N;
       const Fl = -Math.tanh(vl / 0.5) * mu * N;

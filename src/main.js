@@ -66,6 +66,7 @@ async function boot() {
   const fx = new FX(scene, camera, W.height);
   const physWorld = {
     height: W.height, normalAt: W.normalAt, surfaceAt: W.surfaceAt,
+    heightGround: W.heightGround, G: W.G,
     collide: (x, yb, z, r, yt) => airfields.collide(x, yb, z, r, yt) || cities.collide(x, yb, z, r, yt),
   };
   const hud = new Hud(); const input = new Input(canvas); const sound = new Sound();
@@ -90,7 +91,7 @@ async function boot() {
   // ------------------------------------------------------------------ game state
   const S = {
     mode: 'foot', cockpit: false, assist: cfg.assist | 0, flapsSet: 0, throttle: 0, started: false, paused: true, muted: false,
-    dest: B, light: true, clockT: 0, airTime: 0, wasGround: true, landedMsg: false, crashT: 0, t: 0, stillT: 0, suitLand: 0,
+    dest: B, light: true, clockT: 0, airTime: 0, wasGround: true, landedMsg: false, crashT: 0, t: 0, stillT: 0, suitLand: 0, trim: 0,
     foot: { pos: new THREE.Vector3(), speed: 0, face: 0, camYaw: Math.PI / 2, camPitch: 0.25, dist: 4.4, vel: new THREE.Vector3() },
     look: { yaw: 0, pitch: 0, idle: 0 },
     cam: { pos: new THREE.Vector3(), fwd: new THREE.Vector3(0, 0, -1), up: new THREE.Vector3(0, 1, 0), init: false, fov: 62 },
@@ -101,7 +102,7 @@ async function boot() {
 
   function respawn() {
     flight.reset(hangarPos(), Math.PI / 2);
-    S.flapsSet = 0; S.throttle = 0; S.mode = 'foot'; S.airTime = 0; S.wasGround = true; S.landedMsg = false; S.crashT = 0; S.dest = B;
+    S.flapsSet = 0; S.throttle = 0; S.trim = 0; S.mode = 'foot'; S.airTime = 0; S.wasGround = true; S.landedMsg = false; S.crashT = 0; S.dest = B;
     S.foot.pos.set(-110, A.alt, 395 + 7.8); S.foot.face = Math.PI; S.foot.camYaw = Math.PI * 0.62; S.foot.camPitch = 0.2; S.foot.speed = 0;
     hud.setMessage(''); hud.showFlight(false); resetWorld(); setMode('foot');
     if (tut.active) tut.restart(); // crashed or reset mid-lesson: start the lesson over
@@ -169,7 +170,12 @@ async function boot() {
     S.airTime = flight.onGround ? 0 : 10; S.wasGround = flight.onGround; S.landedMsg = false; S.crashT = 0; S.cam.init = false;
     hud.setMessage(''); resetWorld(); setMode(s.mode);
   }
-  function startPlaying() { menu.hide(); S.started = true; S.paused = false; document.body.classList.add('playing'); sound.start(); input.lock(); }
+  // Browser/OS shortcuts (Ctrl+W, Ctrl+T, the Windows key...) can only be captured with the Keyboard Lock API, which needs fullscreen.
+  // It is released whenever the game is paused so bookmarking, closing tabs etc. work normally.
+  const LOCK_KEYS = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map((c) => 'Key' + c).concat([...'0123456789'].map((c) => 'Digit' + c), ['ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'MetaLeft', 'MetaRight', 'ShiftLeft', 'ShiftRight', 'Tab', 'Space', 'Backspace', 'Enter', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10']); // Escape stays free: it pauses
+  async function captureKeys() { try { if (!document.fullscreenElement) await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); if (navigator.keyboard && navigator.keyboard.lock) await navigator.keyboard.lock(LOCK_KEYS); } catch (e) { /* unsupported (Firefox/Safari) or refused: shortcuts are still blocked where the browser allows */ } }
+  function releaseKeys() { try { if (navigator.keyboard && navigator.keyboard.unlock) navigator.keyboard.unlock(); if (document.fullscreenElement) document.exitFullscreen(); } catch (e) { /* ignore */ } }
+  function startPlaying() { menu.hide(); S.started = true; S.paused = false; document.body.classList.add('playing'); input.block = true; sound.start(); if (cfg.captureKeys) captureKeys(); input.lock(); }
   const persist = () => store.save();
   menu = new Menu({
     store, input, hooks: {
@@ -181,12 +187,12 @@ async function boot() {
       load: (k) => { applySave(store.data.saves[k]); startPlaying(); },
       save: (k) => { if (flight.crashed) return; store.data.saves[k] = getSave(); persist(); hud.toast('Game saved', 1400); },
       resume: startPlaying,
-      quit: () => { tut.stop(); persist(); S.started = false; S.paused = true; document.body.classList.remove('playing'); respawn(); menu.show('title'); },
+      quit: () => { tut.stop(); input.block = false; releaseKeys(); persist(); S.started = false; S.paused = true; document.body.classList.remove('playing'); respawn(); menu.show('title'); },
       apply: (k) => applySettings(k), clockText: () => atmo.clock,
     },
   });
   addEventListener('beforeunload', persist);
-  document.addEventListener('pointerlockchange', () => { if (!input.locked && S.started && !S.paused && !input.capture) { S.paused = true; persist(); menu.show('pause'); } });
+  document.addEventListener('pointerlockchange', () => { if (!input.locked && S.started && !S.paused && !input.capture) { S.paused = true; input.block = false; releaseKeys(); persist(); menu.show('pause'); } });
   canvas.addEventListener('click', () => { if (S.started && !S.paused && !input.locked) input.lock(); });
   applySettings();
 
@@ -316,6 +322,7 @@ async function boot() {
     // throttle
     const suit = suitWorn(), climb = (input.on('throttleUp') ? 1 : 0) - (input.on('throttleDown') ? 1 : 0);
     if (!suit) { if (climb > 0) S.throttle = Math.min(1, S.throttle + dt * 0.55); if (climb < 0) S.throttle = Math.max(0, S.throttle - dt * 0.55); }
+    if (!suit) S.trim = clamp(S.trim + ((input.on('trimUp') ? 1 : 0) - (input.on('trimDown') ? 1 : 0)) * 0.22 * dt, -0.5, 0.5);
     if (input.hitA('flaps') && !suit) { S.flapsSet = ((Math.round(S.flapsSet * 3) + 1) % 4) / 3; hud.toast('Flaps ' + ['UP', '10°', '20°', '30°'][Math.round(S.flapsSet * 3)], 1200); }
     if (input.hitA('assist') && !suit) { S.assist = (S.assist + 1) % 3; hud.toast(['Assist OFF — full manual control', 'Assist: wings level', 'Assist: full (level + pitch hold)'][S.assist], 1800); }
     const ramp = (cur, tgt, up, down) => { const r = tgt !== 0 && (cur === 0 || (Math.sign(tgt) === Math.sign(cur) && Math.abs(tgt) > Math.abs(cur))) ? up : down; return cur + clamp(tgt - cur, -r * dt, r * dt); };
@@ -323,7 +330,7 @@ async function boot() {
     const rp = suit ? [7, 9] : [1.7, 4], rr = suit ? [7, 9] : [2.4, 4.5], ry = suit ? [7, 9] : [3, 5];
     ctl.pitch = ramp(ctl.pitch, input.axisA('forward', 'back') * inv, rp[0], rp[1]); ctl.roll = ramp(ctl.roll, input.axisA('left', 'right'), rr[0], rr[1]); ctl.yaw = ramp(ctl.yaw, input.axisA('rudderL', 'rudderR'), ry[0], ry[1]);
     const pitch = ctl.pitch, roll = ctl.roll, yaw = ctl.yaw;
-    const inp = { climb, pitch, roll, yaw, steer: clamp(yaw + roll, -1, 1), throttle: S.throttle, brake: input.on('brake') ? 1 : 0, flaps: S.flapsSet, assist: S.assist };
+    const inp = { trim: suit ? 0 : S.trim, climb, pitch, roll, yaw, steer: clamp(yaw + roll, -1, 1), throttle: S.throttle, brake: input.on('brake') ? 1 : 0, flaps: S.flapsSet, assist: S.assist };
     const wasGround = flight.onGround;
     flight.step(dt, inp);
     if (suit) {
@@ -445,7 +452,7 @@ async function boot() {
     sun.target.position.copy(focus); sun.position.copy(focus).addScaledVector(atmo.sun.userData.dir || SUN_DIR, 400);
     sun.target.updateMatrixWorld();
     // HUD + audio
-    hud.update(dt, { mode: S.mode, flight, pos: flying ? flight.pos : S.foot.pos, agl, heading: S.heading, dt, dest: S.dest, flapsSet: S.flapsSet, assist: S.assist });
+    hud.update(dt, { mode: S.mode, flight, pos: flying ? flight.pos : S.foot.pos, agl, heading: S.heading, dt, dest: S.dest, flapsSet: S.flapsSet, assist: S.assist, trim: S.trim });
     sound.update({ kind: flight.spec.engine, rain: atmo.cur.rain, inPlane: flying, rpm: flight.rpm, throttle: flight.throttle, airspeed: flight.airspeed, onGround: flight.onGround, groundSpeed: flight.groundSpeed, stallWarn: flight.stallWarn, crashed: !!flight.crashed, dist: S.foot.pos.distanceTo(flight.pos) });
     renderer.render(scene, camera);
     // fps probe for the console
