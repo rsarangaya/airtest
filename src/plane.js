@@ -62,7 +62,7 @@ export class Plane {
     const yoke = new THREE.Group(); yoke.position.set(-0.28, 0.12, -0.7); B.add(yoke);
     add(new THREE.CylinderGeometry(0.018, 0.018, 0.4, 6), steel, yoke, 0, 0, 0.1).rotation.x = Math.PI / 2;
     const wheel = add(new THREE.TorusGeometry(0.11, 0.015, 6, 14), dark, yoke, 0, 0.0, 0.28); wheel.rotation.y = 0; this.yoke = yoke;
-    this.pilot = createCharacter(); this.pilot.setSeated(true); this.pilot.group.position.set(-0.28, -0.52, 0.30); this.pilot.group.rotation.y = Math.PI; this.pilot.group.scale.setScalar(0.92); B.add(this.pilot.group);
+    this.pilot = createCharacter(); this.pilot.setSeated(true); this.pilot.group.position.set(-0.28, 0.1 - 0.93 * 0.78, 0.30); this.pilot.group.rotation.y = Math.PI; this.pilot.group.scale.setScalar(0.78); B.add(this.pilot.group);
 
     // wings (high wing)
     const mkWing = (side) => {
@@ -224,7 +224,7 @@ export class Aircraft {
     const nav = (c, x, y, z) => { const m = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), new THREE.MeshBasicMaterial({ color: c, toneMapped: false })); m.position.set(x, y, z); B.add(m); return m; };
     const wt = cfg.wing.span * 0.99, wy = cfg.wing.y + cfg.wing.span * (cfg.wing.dihedral || 0);
     nav(0xff2020, -wt, wy + 0.1, cfg.wing.z); nav(0x20ff40, wt, wy + 0.1, cfg.wing.z); this.strobe = nav(0xffffff, 0, f.y + f.span + 0.1, f.z + 0.8);
-    this.pilot = createCharacter(); this.pilot.setSeated(true); this.pilot.group.position.set(...cfg.pilot); this.pilot.group.rotation.y = Math.PI; this.pilot.group.scale.setScalar(0.9); B.add(this.pilot.group);
+    this.pilot = createCharacter(); this.pilot.setSeated(true); this.pilot.group.position.set(cfg.pilot[0], cfg.pilot[1] - 0.93 * 0.78, cfg.pilot[2]); this.pilot.group.rotation.y = Math.PI; this.pilot.group.scale.setScalar(0.78); // cfg.pilot = seat position B.add(this.pilot.group);
     this.t = 0; this.propAngle = 0;
   }
   get eye() { return new THREE.Vector3(...this.cfg.eye); }
@@ -253,7 +253,7 @@ export class Aircraft {
 
 export const AIRCRAFT = {
   stunt: {
-    main: 0xf2f2ee, accent: 0xd62d2d, engine: 'prop', propZ: -2.65, wr: 0.24, ww: 0.14, legH: 0.55, eye: [0, 0.45, 0.25], pilot: [0, -0.45, 0.45], stabilator: false,
+    main: 0xf2f2ee, accent: 0xd62d2d, engine: 'prop', propZ: -2.65, wr: 0.24, ww: 0.14, legH: 0.55, eye: [0, 0.45, 0.25], pilot: [0, 0.0, 0.45], stabilator: false,
     fus: [[0.05, -4.3], [0.16, -4.1], [0.26, -3.0], [0.42, -1.4], [0.55, 0.2], [0.58, 0.9], [0.55, 1.6], [0.5, 2.3], [0.46, 2.6], [0.38, 2.7], [0, 2.72]], fusY: 1.1,
     canopies: [{ p: [0, 0.42, 0.1], s: [0.42, 0.42, 1.15] }],
     extras: [{ s: [0.5, 0.08, 4.2], p: [0, 0.12, 0.2], accent: true }],
@@ -262,7 +262,7 @@ export const AIRCRAFT = {
     fin: { span: 1.4, rootChord: 1.3, tipChord: 0.8, sweep: 0.4, y: 0.15, z: 3.25 },
   },
   jet: {
-    main: 0x9ca7b4, accent: 0xe8742a, engine: 'jet', nozzleZ: 6.55, wr: 0.3, ww: 0.16, legH: 0.85, retract: true, eye: [0, 0.85, -2.7], pilot: [0, -0.1, -2.5], stabilator: true,
+    main: 0x9ca7b4, accent: 0xe8742a, engine: 'jet', nozzleZ: 6.55, wr: 0.3, ww: 0.16, legH: 0.85, retract: true, eye: [0, 0.85, -2.7], pilot: [0, 0.35, -2.5], stabilator: true,
     fus: [[0.52, -6.4], [0.6, -6.0], [0.78, -4.5], [0.88, -2.0], [0.9, 0.5], [0.8, 2.6], [0.55, 4.6], [0.28, 5.8], [0.1, 6.5], [0.0, 7.0]], fusY: 1.0,
     canopies: [{ p: [0, 0.7, -2.0], s: [0.52, 0.5, 2.0] }],
     extras: [{ s: [0.5, 0.8, 3.0], p: [-0.95, -0.1, -0.5] }, { s: [0.5, 0.8, 3.0], p: [0.95, -0.1, -0.5] }, { s: [0.12, 0.12, 1.4], p: [0, 1.0, 0.1], accent: true }],

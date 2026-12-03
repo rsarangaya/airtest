@@ -62,9 +62,9 @@ export const SPECS = {
     ...BASE, name: 'Vulture Flight Suit', desc: 'Engine-powered winged suit. Walk around normally, fire the engines to hover, then lean into a dive.', stats: { speed: 3, agility: 5, ease: 3 },
     engine: 'suit', pfactor: 0, thrustStatic: 10000, thrustFall: 420, slip: 0,
     mass: 220, S: 13, b: 9, c: 1.5, CL0: 0.4, CLa: 4.8, aStall: 0.5, CD0: 0.05, K: 0.05,
-    wheels: [{ name: 'footL', p: V3(-0.2, 0, 1.4), k: 14000, c: 2600 }, { name: 'footR', p: V3(0.2, 0, 1.4), k: 14000, c: 2600 }],
-    hard: [V3(0, 0, -1.3), V3(-4.4, 0.3, 0.4), V3(4.4, 0.3, 0.4), V3(0, -0.4, 0), V3(0, 0.4, 0.6)], maxStroke: 0.3,
-    radius: 2.5, cgh: 1.4, spawnX: -108, body: [-1, 1, 0.5], exit: [-2, 0], camDist: 7.5, camH: 1.6,
+    wheels: [{ name: 'footL', p: V3(-0.2, 0, 1.45), k: 14000, c: 2600 }, { name: 'footR', p: V3(0.2, 0, 1.45), k: 14000, c: 2600 }],
+    hard: [V3(0, 0, -0.95), V3(-4.4, 0.3, 0.3), V3(4.4, 0.3, 0.3), V3(0, -0.35, 0), V3(0, 0.35, 0.5)], maxStroke: 0.3,
+    radius: 2.5, cgh: 1.45, spawnX: -108, body: [-1, 1, 0.5], exit: [-2, 0], camDist: 7.5, camH: 1.6,
   },
 };
 
