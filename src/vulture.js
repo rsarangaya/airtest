@@ -1,6 +1,7 @@
 // The Vulture flight suit (MCU-style): rigid mechanical feathered wings with a turbine on each, olive/gunmetal armour,
 // goggled helmet and talon feet. Nothing flaps: the engines do the work. Same API as the aircraft models.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const M = {};
@@ -16,23 +17,44 @@ function mats() {
 }
 const add = (geo, m, x, y, z, parent) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; parent.add(o); return o; };
 
-/** Feathered wing, root at the origin, extending along +X (mirror with side=-1). Feathers fan out behind the leading spar. */
+const M4 = new THREE.Matrix4(), Q4 = new THREE.Quaternion(), P4 = new THREE.Vector3(), S4 = new THREE.Vector3(), E4 = new THREE.Euler();
+/** One feather: pointed, flat, lying along +Z (backwards), width w, length len, placed at (x,y,z) and fanned by yaw. */
+function feather(w, len, x, y, z, yaw, tilt = 0) {
+  const sh = new THREE.Shape(); sh.moveTo(-w / 2, 0); sh.lineTo(-w / 2, len * 0.82); sh.lineTo(0, len); sh.lineTo(w / 2, len * 0.82); sh.lineTo(w / 2, 0); sh.closePath();
+  const g = new THREE.ExtrudeGeometry(sh, { depth: 0.035, bevelEnabled: false }); g.rotateX(Math.PI / 2);
+  M4.compose(P4.set(x, y, z), Q4.setFromEuler(E4.set(tilt, yaw, 0)), S4.set(1, 1, 1)); g.applyMatrix4(M4); return g.toNonIndexed();
+}
+const boxAt = (w, h, d, x, y, z, ry = 0) => { const g = new THREE.BoxGeometry(w, h, d); M4.compose(P4.set(x, y, z), Q4.setFromEuler(E4.set(0, ry, 0)), S4.set(1, 1, 1)); g.applyMatrix4(M4); return g.toNonIndexed(); };
+const cylAt = (r, h, x, y, z) => { const g = new THREE.CylinderGeometry(r, r, h, 6); M4.compose(P4.set(x, y, z), Q4.identity(), S4.set(1, 1, 1)); g.applyMatrix4(M4); return g.toNonIndexed(); };
+
+/** Layered mechanical wing, root at the origin extending along +X (mirrored with side=-1). Merged into 3 meshes. */
 function buildWing(side, m) {
-  const g = new THREE.Group();
-  const spar = add(new THREE.BoxGeometry(5.0, 0.13, 0.22), m.gun, 2.5 * side, 0, 0, g);
-  for (let i = 0; i < 9; i++) {                                         // primary feathers, longest in the middle, angled like a raptor's
-    const x = 0.5 + i * 0.5, len = 2.5 - Math.abs(i - 3.2) * 0.17 - i * 0.08;
-    const f = add(new THREE.BoxGeometry(0.44, 0.035, len), m.feather, x * side, -0.02 - i * 0.004, 0.11 + len / 2, g); f.rotation.y = -side * (0.1 + i * 0.015);
-    add(new THREE.BoxGeometry(0.46, 0.04, 0.08), m.brass, x * side, 0, 0.1 + len * 0.78, g).rotation.y = f.rotation.y; // brass rib band
+  const g = new THREE.Group(), fe = [], cov = [], arm = [], riv = [];
+  for (let i = 0; i < 10; i++) {                                         // primaries: long, angled like a raptor's
+    const x = (0.55 + i * 0.46) * side, len = 2.7 - Math.abs(i - 3.4) * 0.17 - i * 0.07;
+    fe.push(feather(0.44, len, x, -0.03, 0.12, side * -(0.08 + i * 0.012)));
+    riv.push(boxAt(0.4, 0.045, 0.06, x, 0.0, 0.12 + len * 0.62, side * -(0.08 + i * 0.012)));       // brass rib band
   }
-  add(new THREE.BoxGeometry(1.4, 0.07, 0.8), m.olive, 0.9 * side, 0.03, 0.15, g);                            // root coverts
-  const tip = add(new THREE.ConeGeometry(0.1, 0.8, 6), m.gun, 5.35 * side, 0, 0, g); tip.rotation.z = -side * Math.PI / 2; // tip spike
-  // turbine nacelle on the wing
+  for (let i = 0; i < 9; i++) fe.push(feather(0.4, 1.3 - i * 0.07, (0.7 + i * 0.5) * side, -0.07, 0.1, side * -(0.12 + i * 0.01))); // secondary row under the primaries
+  for (let i = 0; i < 7; i++) cov.push(feather(0.4, 0.75 - i * 0.04, (0.55 + i * 0.6) * side, 0.03, 0.05, side * -(0.06 + i * 0.01))); // upper coverts, overlapping
+  arm.push(boxAt(5.1, 0.13, 0.22, 2.55 * side, 0, 0));                                                // main spar
+  for (let i = 0; i < 9; i++) { arm.push(boxAt(0.5, 0.075, 0.28, (0.3 + i * 0.56) * side, 0.08, -0.04)); riv.push(cylAt(0.028, 0.03, (0.3 + i * 0.56) * side, 0.125, -0.04)); } // leading-edge armour plates + rivets
+  for (let i = 0; i < 4; i++) arm.push(boxAt(0.1, 0.07, 1.3 - i * 0.2, (0.9 + i * 1.1) * side, -0.02, 0.7 - i * 0.05, side * -0.1)); // ribs
+  arm.push(boxAt(0.14, 0.08, 0.7, 5.3 * side, 0, 0.1, side * -0.35));                                 // swept tip blade
+  const merged = (list, mat) => { const mesh = new THREE.Mesh(mergeGeometries(list), mat); mesh.castShadow = mesh.receiveShadow = true; g.add(mesh); return mesh; };
+  merged(fe, m.feather); merged(cov, m.olive); merged(arm, m.gun); merged(riv, m.brass);
+  // turbine nacelle: housing, intake with spinning fan, struts, cooling fins, exhaust ring
   const nac = new THREE.Group(); nac.position.set(1.55 * side, -0.02, 0.5); g.add(nac);
   add(new THREE.CylinderGeometry(0.26, 0.23, 1.1, 16), m.gun, 0, 0, 0, nac).rotation.x = Math.PI / 2;
-  const ring = add(new THREE.TorusGeometry(0.26, 0.04, 8, 18), m.brass, 0, 0, -0.56, nac);
-  add(new THREE.CylinderGeometry(0.2, 0.2, 0.04, 14), m.glass, 0, 0, -0.54, nac).rotation.x = Math.PI / 2;
-  return { g, nac };
+  add(new THREE.TorusGeometry(0.26, 0.04, 8, 18), m.brass, 0, 0, -0.56, nac);
+  add(new THREE.TorusGeometry(0.2, 0.025, 6, 16), m.brass, 0, 0, 0.56, nac);                              // exhaust rim
+  const fan = new THREE.Group(); fan.position.z = -0.5; nac.add(fan);
+  for (let i = 0; i < 9; i++) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.2, 0.012), m.gun); b.position.y = 0.11; const pv = new THREE.Group(); pv.rotation.z = i * Math.PI * 2 / 9; pv.add(b); fan.add(pv); b.rotation.y = 0.5; }
+  add(new THREE.CylinderGeometry(0.05, 0.05, 0.05, 8), m.brass, 0, 0, -0.02, fan).rotation.x = Math.PI / 2;
+  for (let i = 0; i < 3; i++) { const st = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.5, 0.025), m.gun); st.rotation.z = i * Math.PI / 3; st.position.z = -0.52; nac.add(st); }
+  for (let i = 0; i < 5; i++) add(new THREE.BoxGeometry(0.62, 0.015, 0.05), m.brass, 0, 0, -0.3 + i * 0.15, nac);  // cooling fins
+  add(new THREE.BoxGeometry(0.1, 0.22, 0.5), m.gun, 0, 0.0, 0.0, nac).position.set(0, 0.3 * 0, 0);               // pylon block into the wing
+  return { g, nac, fan };
 }
 
 export class Vulture {
@@ -59,7 +81,7 @@ export class Vulture {
     this.wings = [-1, 1].map((side) => {
       const piv = new THREE.Group(); piv.position.set(side * 0.26, 0.26, -0.05); B.add(piv);
       const twist = new THREE.Group(); piv.add(twist); const w = buildWing(side, m); twist.add(w.g); piv.rotation.z = side * 0.07; // slight dihedral
-      return { twist, side, nac: w.nac };
+      return { twist, side, nac: w.nac, fan: w.fan };
     });
     // engine glow: turbine exhaust (wings) + two back thrusters; additive cones scaled by throttle
     this.flames = [];
@@ -82,6 +104,7 @@ export class Vulture {
     for (const w of this.wings) w.twist.rotation.x = -f.elev * 0.1 + w.side * f.ail * 0.12;   // tiny trim only: the wings are rigid
     const th = f.crashed ? 0 : f.throttle, on = th > 0.04;
     this.flames.forEach((fl, i) => { fl.visible = on; const base = i % 2 ? 0.55 : 1; fl.scale.set(1, 1, (0.2 + th * 1.0) * base * (0.85 + Math.random() * 0.15)); });
+    for (const w of this.wings) w.fan.rotation.z += (6 + th * 70) * dt * (f.crashed ? 0 : 1);   // turbine fans spin up with throttle
     this.head.rotation.y = -f.rud * 0.25; this.head.rotation.x = f.elev * 0.1;
     this.setPilotVisible(!cockpit);
   }

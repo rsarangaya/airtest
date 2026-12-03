@@ -361,10 +361,11 @@ export class SuitFlight extends Flight {
     const rho = 1.225 * Math.exp(-Math.max(this.pos.y, 0) / 9000), qd = 0.5 * rho * V * V;
 
     // attitude: rate command, holds when released
-    const k = Math.min(1, dt * 7);
+    const k = Math.min(1, dt * 10);
     _f.set(0, 0, -1).applyQuaternion(q); const hy = _f.y; this.hy = hy;
     const climb = input.climb || 0, wp = 1 - smooth(0.3, 0.55, hy); // wp: 0 upright .. 1 prone
-    w.x += ((input.pitch + climb * 0.6 * wp) * 1.7 - w.x) * k; w.y += (-input.yaw * 1.3 - w.y) * k; w.z += (-input.roll * 2.4 - w.z) * k; // shift/ctrl also pitch up/down while flying prone
+    const bnk = this.bank;
+    w.x += ((input.pitch + climb * 0.6 * wp) * 2.6 - w.x) * k; w.y += ((-input.yaw * 2.4 - Math.sin(bnk) * 1.6 * wp) - w.y) * k; w.z += (-input.roll * 4.6 - w.z) * k; // banking also yaws the nose around (flat-turn assist), so turns are tight // shift/ctrl also pitch up/down while flying prone
 
     // throttle: hover-hold while upright (climb/descend keys set a vertical speed), manual throttle when prone
     const Tmax = P.thrustStatic * Math.pow(rho / 1.225, 0.8);

@@ -31,7 +31,7 @@ export class Menu {
       const L = this.loading, last = this.latest(), title = this.mode === 'title';
       h += `<p class="sub">${title ? 'Walk out of the hangar, board the plane, take off — and land at the next airfield.' : 'Paused'}</p><div class="btns">`;
       if (!L.ready) h += `<button disabled>${esc(L.text)}</button><div id="bar"><i style="width:${Math.round(L.p * 100)}%"></i></div>`;
-      else if (title) h += `${last ? `<button data-a="continue" class="pri">Continue</button>` : ''}<button data-a="new" class="${last ? '' : 'pri'}">New Game</button><button data-a="slots">Load Game</button>`;
+      else if (title) h += `${last ? `<button data-a="continue" class="pri">Continue</button>` : ''}<button data-a="new" class="${last ? '' : 'pri'}">New Game</button><button data-a="tutorial">Tutorial — first flight</button><button data-a="slots">Load Game</button>`;
       else h += `<button data-a="resume" class="pri">Resume</button><button data-a="slots">Save / Load</button>`;
       if (L.ready) h += `<button data-a="planes">Choose aircraft — ${esc(SPECS[S.plane].name)}</button><button data-a="options">Options</button>${title ? '' : '<button data-a="quit">Quit to title</button>'}`;
       h += `</div><div class="stats">${st.flights} flights · ${st.landings} landings · ${st.crashes} crashes · ${Math.round(st.minutes)} min flown</div>`;
@@ -86,6 +86,7 @@ export class Menu {
     const a = b.dataset.a, k = b.dataset.k, S = this.store.settings;
     if (a === 'continue') this.h.load(this.latest());
     else if (a === 'new') this.h.newGame();
+    else if (a === 'tutorial') this.h.tutorial();
     else if (a === 'resume') this.h.resume();
     else if (a === 'quit') this.h.quit();
     else if (a === 'slots') { this.screen = 'slots'; this.render(); }

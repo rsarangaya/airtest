@@ -15,9 +15,10 @@ import { Sound } from './audio.js';
 import { FX } from './fx.js';
 import { store } from './settings.js';
 import { Menu } from './menu.js';
+import { Tutorial } from './tutorial.js';
 
 const $ = (id) => document.getElementById(id);
-const _cE = new THREE.Vector3(), _cR = new THREE.Vector3(), _cU = new THREE.Vector3(), _cB = new THREE.Vector3(), _cD = new THREE.Vector3(), _cL = new THREE.Vector3(), _eul = new THREE.Euler(), ZERO = new THREE.Vector3(), clamp = W.clamp, TAU = Math.PI * 2, WORLD_UP = new THREE.Vector3(0, 1, 0);
+const _cE = new THREE.Vector3(), _cR = new THREE.Vector3(), _cU = new THREE.Vector3(), _cB = new THREE.Vector3(), _cD = new THREE.Vector3(), _cL = new THREE.Vector3(), _eul = new THREE.Euler(), KT = 1.94384, ZERO = new THREE.Vector3(), clamp = W.clamp, TAU = Math.PI * 2, WORLD_UP = new THREE.Vector3(0, 1, 0);
 const params = new URLSearchParams(location.search);
 let menu = null;
 const setStatus = (t, p) => { if (menu) menu.setLoading(t, p || 0); else { const m = $('menu'); if (m) m.innerHTML = `<h1>Romeo's Super Flyer <span>WOWZAH 35</span></h1><p class="sub">${t}</p>`; } };
@@ -83,6 +84,7 @@ async function boot() {
     plane = makeModel(id); plane.root.visible = !suitWorn() || S.mode === 'flight'; if (pack) pack.visible = suitWorn();
   }
   const player = createCharacter(); scene.add(player.group);
+  const tut = new Tutorial($('tut'));
   pack = createSuitPack(); player.spine.add(pack); pack.visible = suitWorn();
 
   // ------------------------------------------------------------------ game state
@@ -102,6 +104,7 @@ async function boot() {
     S.flapsSet = 0; S.throttle = 0; S.mode = 'foot'; S.airTime = 0; S.wasGround = true; S.landedMsg = false; S.crashT = 0; S.dest = B;
     S.foot.pos.set(-110, A.alt, 395 + 7.8); S.foot.face = Math.PI; S.foot.camYaw = Math.PI * 0.62; S.foot.camPitch = 0.2; S.foot.speed = 0;
     hud.setMessage(''); hud.showFlight(false); resetWorld(); setMode('foot');
+    if (tut.active) tut.restart(); // crashed or reset mid-lesson: start the lesson over
   }
   function resetWorld() { fx.clear(); plane.root.visible = !suitWorn() || S.mode === 'flight'; S.boom = 0; }
   function setMode(m) {
@@ -139,7 +142,7 @@ async function boot() {
   const ctl = { pitch: 0, roll: 0, yaw: 0 }; // keyboard axes are ramped so a tap is a nudge and a hold is a full pull
   const stats = store.data.stats;
   function applySettings(key) {
-    if (key === 'plane') { setPlane(cfg.plane); respawn(); hud.toast(flight.spec.name + ' ready in the hangar', 2200); return; }
+    if (key === 'plane') { tut.stop(); setPlane(cfg.plane); respawn(); hud.toast(flight.spec.name + ' ready in the hangar', 2200); return; }
     if (key === 'hour') { atmo.setHour(cfg.hour); return; }
     if (key === 'flow') { atmo.flow = cfg.flow; return; }
     if (key === 'weather') { atmo.setWeather(cfg.weather); return; }
@@ -170,11 +173,15 @@ async function boot() {
   const persist = () => store.save();
   menu = new Menu({
     store, input, hooks: {
-      newGame: () => { respawn(); startPlaying(); },
+      newGame: () => { tut.stop(); respawn(); startPlaying(); if (!stats.flights) hud.toast('First time? Esc → Quit to title → Tutorial walks you through a full flight', 7000); },
+      tutorial: () => { // guided first flight in the Skylark, clear midday weather
+        tut.stop(); cfg.plane = 'cessna'; setPlane('cessna'); cfg.weather = 'clear'; atmo.setWeather('clear'); cfg.hour = 11; atmo.setHour(11); atmo.flow = 'off'; cfg.flow = 'off'; store.save();
+        respawn(); tut.start(); startPlaying();
+      },
       load: (k) => { applySave(store.data.saves[k]); startPlaying(); },
       save: (k) => { if (flight.crashed) return; store.data.saves[k] = getSave(); persist(); hud.toast('Game saved', 1400); },
       resume: startPlaying,
-      quit: () => { persist(); S.started = false; S.paused = true; document.body.classList.remove('playing'); respawn(); menu.show('title'); },
+      quit: () => { tut.stop(); persist(); S.started = false; S.paused = true; document.body.classList.remove('playing'); respawn(); menu.show('title'); },
       apply: (k) => applySettings(k), clockText: () => atmo.clock,
     },
   });
@@ -205,6 +212,11 @@ async function boot() {
 
   function update(dt) {
     S.t += dt;
+    if (tut.active) {
+      if (input.hit('KeyY')) tut.next(); if (input.hit('KeyU')) tut.stop();
+      const f = flight, hdg = ((f.heading * 57.2958) % 360 + 360) % 360;
+      tut.update(dt, { mode: S.mode, f, S, kt: f.airspeed * KT, agl: f.agl, hdg, nearPlane: _v.copy(S.foot.pos).sub(f.pos).setY(0).length() < 6.2, onRunway: Math.abs(f.pos.x) < 16 && Math.abs(f.pos.z) < A.len / 2, aligned: Math.min(hdg, 360 - hdg) < 20 });
+    }
     if (input.hit('KeyH')) { document.exitPointerLock(); }
     stats.minutes += dt / 60;
     if (input.hitA('mute')) { S.muted = !S.muted; sound.setMuted(S.muted); hud.toast(S.muted ? 'Sound off' : 'Sound on', 1200); }
@@ -268,7 +280,7 @@ async function boot() {
     if (canEnter && input.hitA('interact')) {
       if (suit) { flight.ignite(new THREE.Vector3(F.pos.x, F.pos.y + flight.spec.cgh, F.pos.z), Math.PI - F.face); S.throttle = flight.throttle; S.suitLand = 0; }
       S.mode = 'flight'; setMode('flight'); S.cam.init = false; hud.setPrompt('');
-      hud.toast(suit ? 'W lean forward to fly · S lean back to hover · Shift up / Ctrl down · Space boost · A/D turn · F near the ground to land' : 'Throttle: Shift/Ctrl · Release brakes · Roll down the runway and pull back gently at ~50 kt', 5200);
+      if (!tut.active) hud.toast(suit ? 'W lean forward to fly · S lean back to hover · Shift up / Ctrl down · Space boost · A/D turn · F near the ground to land' : 'Throttle: Shift/Ctrl · Release brakes · Roll down the runway and pull back gently at ~50 kt', 5200);
     }
     // foot camera
     const target3 = _v.set(F.pos.x, F.pos.y + 1.45, F.pos.z);
@@ -308,7 +320,7 @@ async function boot() {
     if (input.hitA('assist') && !suit) { S.assist = (S.assist + 1) % 3; hud.toast(['Assist OFF — full manual control', 'Assist: wings level', 'Assist: full (level + pitch hold)'][S.assist], 1800); }
     const ramp = (cur, tgt, up, down) => { const r = tgt !== 0 && (cur === 0 || (Math.sign(tgt) === Math.sign(cur) && Math.abs(tgt) > Math.abs(cur))) ? up : down; return cur + clamp(tgt - cur, -r * dt, r * dt); };
     const inv = cfg.invertY ? -1 : 1;
-    const rp = suit ? [4, 6] : [1.7, 4], rr = suit ? [4, 6] : [2.4, 4.5], ry = suit ? [4, 6] : [3, 5];
+    const rp = suit ? [7, 9] : [1.7, 4], rr = suit ? [7, 9] : [2.4, 4.5], ry = suit ? [7, 9] : [3, 5];
     ctl.pitch = ramp(ctl.pitch, input.axisA('forward', 'back') * inv, rp[0], rp[1]); ctl.roll = ramp(ctl.roll, input.axisA('left', 'right'), rr[0], rr[1]); ctl.yaw = ramp(ctl.yaw, input.axisA('rudderL', 'rudderR'), ry[0], ry[1]);
     const pitch = ctl.pitch, roll = ctl.roll, yaw = ctl.yaw;
     const inp = { climb, pitch, roll, yaw, steer: clamp(yaw + roll, -1, 1), throttle: S.throttle, brake: input.on('brake') ? 1 : 0, flaps: S.flapsSet, assist: S.assist };
@@ -397,7 +409,7 @@ async function boot() {
       const gh = W.height(desired.x, desired.z) + 1.8; if (desired.y < gh) desired.y = gh;
       C.pos.copy(desired); // rigid follow: only the camera's orientation lags, never its distance to the plane
       camera.position.copy(C.pos); camera.up.copy(up);
-      const look = _cL.copy(f.pos).addScaledVector(C.fwd, 9).addScaledVector(up, 0.8);
+      const look = _cL.copy(f.pos).addScaledVector(up, flight.spec.camH * 0.12); // aim at the aircraft itself: it stays centred
       camera.lookAt(look);
       shake(dt, f);
       const fovT = 60 + clamp((speed - 20) / 60, 0, 1) * 14 + (S.throttle > 0.9 && f.onGround ? 2 : 0);

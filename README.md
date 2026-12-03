@@ -12,6 +12,9 @@ python3 -m http.server 8000   # then open http://localhost:8000
 ```
 WebGL2 is the default (still on the high-performance GPU); add `?gpu` to try WebGPU, `?pr=1` to cap pixel ratio. The high-performance GPU is requested automatically.
 
+## Tutorial
+Title screen → **Tutorial — first flight**: a guided lap in the Skylark (board, taxi, take off, climb, turn back, land, brake). Each step advances by itself when you do it; `Y` skips a step, `U` exits.
+
 ## Controls
 Everything is rebindable: **Options → Controls** (two keys per action, saved in your browser). Defaults:
 on foot WASD · Shift run · F board/exit. Flying: W/S pitch · A/D roll · Q/E rudder · Shift/Ctrl throttle · Space brakes · G flaps · T assist (off / wings-level / full) · V cockpit · M mute · Backspace respawn. Esc or H opens the pause menu (save/load, options).
