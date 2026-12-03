@@ -366,7 +366,8 @@ export class SuitFlight extends Flight {
     _f.set(0, 0, -1).applyQuaternion(q); const hy = _f.y; this.hy = hy;
     const climb = input.climb || 0, wp = 1 - smooth(0.3, 0.55, hy); // wp: 0 upright .. 1 prone
     const bnk = this.bank;
-    w.x += ((input.pitch + climb * 0.6 * wp) * 2.6 - w.x) * k; w.y += ((-input.yaw * 2.4 - Math.sin(bnk) * 1.6 * wp) - w.y) * k; w.z += (-input.roll * 4.6 - w.z) * k; // banking also yaws the nose around (flat-turn assist), so turns are tight // shift/ctrl also pitch up/down while flying prone
+    const dive = (climb < 0 && this.pitch < -0.6) || (climb > 0 && this.pitch > 0.6) ? 0 : climb * 0.6 * wp; // Ctrl/Shift nudge the nose down/up, up to about 35 degrees
+    w.x += ((input.pitch + dive) * 2.6 - w.x) * k; w.y += ((-input.yaw * 2.4 - Math.sin(bnk) * 1.6 * wp) - w.y) * k; w.z += (-input.roll * 4.6 - w.z) * k; // banking also yaws the nose around (flat-turn assist), so turns are tight // shift/ctrl also pitch up/down while flying prone
 
     // throttle: hover-hold while upright (climb/descend keys set a vertical speed), manual throttle when prone
     const Tmax = P.thrustStatic * Math.pow(rho / 1.225, 0.8);
@@ -374,8 +375,8 @@ export class SuitFlight extends Flight {
       const vsT = climb > 0 ? 8 : climb < 0 ? -Math.min(6, 0.8 + Math.max(this.agl, 0) * 0.5) : 0; // descending flares into a soft touchdown
       const need = P.mass * (G + clamp((vsT - this.vel.y) * 3, -9, 12)) / Math.max(hy, 0.5);
       this.throttle += (clamp(need / Tmax, 0, 1) - this.throttle) * Math.min(1, dt * 6); this.manual = this.throttle;
-    } else if (hy < 0.35) { // prone: cruise thrust, Space = boost (shift/ctrl steer the wing turbines up/down below)
-      this.manual = input.brake ? 1 : 0.65; this.throttle += (this.manual - this.throttle) * Math.min(1, dt * 3);
+    } else if (hy < 0.35) { // prone: Shift/Ctrl set the engine power (down to idle = glide), Space = boost
+      this.manual = clamp(this.manual + climb * 0.6 * dt, 0, 1); this.throttle += ((input.brake ? 1 : this.manual) - this.throttle) * Math.min(1, dt * 4);
     } else { // leaning over: push to cruise thrust so the wings come on line before the hover-hold lets go
       this.throttle += (Math.max(this.throttle, this.agl < 15 ? 0.95 : 0.65) - this.throttle) * Math.min(1, dt * 4); this.manual = this.throttle;
     }
