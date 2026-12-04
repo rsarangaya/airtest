@@ -327,12 +327,12 @@ async function boot() {
     if (input.hitA('assist') && !suit) { S.assist = (S.assist + 1) % 3; hud.toast(['Assist OFF — full manual control', 'Assist: wings level', 'Assist: full (level + pitch hold)'][S.assist], 1800); }
     const ramp = (cur, tgt, up, down) => { const r = tgt !== 0 && (cur === 0 || (Math.sign(tgt) === Math.sign(cur) && Math.abs(tgt) > Math.abs(cur))) ? up : down; return cur + clamp(tgt - cur, -r * dt, r * dt); };
     const inv = cfg.invertY ? -1 : 1;
-    const hold = cfg.stick !== 'spring' && !suit && !flight.onGround;   // MSFS-style: elevator/aileron stay where you leave them
+    const hold = cfg.stickMode === 'hold' && !suit && !flight.onGround;   // MSFS-style: elevator/aileron stay where you leave them
     const stick = (cur, tgt, build, ret, keep) => (tgt !== 0 ? cur + clamp(tgt - cur, -build * dt, build * dt) : keep ? cur : cur + clamp(-cur, -ret * dt, ret * dt));
     if (input.hitA('center')) { ctl.pitch = ctl.roll = ctl.yaw = 0; hud.toast('Controls centred', 900); }
     const rp = suit ? [7, 9] : [1.7, 4], rr = suit ? [7, 9] : [2.4, 4.5], ry = suit ? [7, 9] : [3, 5];
     if (suit) { ctl.pitch = ramp(ctl.pitch, input.axisA('forward', 'back') * inv, rp[0], rp[1]); ctl.roll = ramp(ctl.roll, input.axisA('left', 'right'), rr[0], rr[1]); ctl.yaw = ramp(ctl.yaw, input.axisA('rudderL', 'rudderR'), ry[0], ry[1]); }
-    else { const g = flight.onGround; ctl.pitch = stick(ctl.pitch, input.axisA('forward', 'back') * inv, g ? 2.4 : 1.1, 4.5, hold); ctl.roll = stick(ctl.roll, input.axisA('left', 'right'), g ? 2.4 : 1.1, 4.5, hold); ctl.yaw = stick(ctl.yaw, input.axisA('rudderL', 'rudderR'), g ? 3 : 1.6, 3.5, false); }
+    else { const g = flight.onGround; const bd = hold ? 1.1 : 3.2, rt = hold ? 4.5 : 8; ctl.pitch = stick(ctl.pitch, input.axisA('forward', 'back') * inv, g ? 2.4 : bd, g ? 4.5 : rt, hold); ctl.roll = stick(ctl.roll, input.axisA('left', 'right'), g ? 2.4 : bd, g ? 4.5 : rt, hold); ctl.yaw = stick(ctl.yaw, input.axisA('rudderL', 'rudderR'), g ? 3 : 3.2, g ? 4.5 : 8, false); }
     const pitch = ctl.pitch, roll = ctl.roll, yaw = ctl.yaw;
     const inp = { trim: suit ? 0 : S.trim, climb, pitch, roll, yaw, steer: clamp(yaw + roll, -1, 1), throttle: S.throttle, brake: input.on('brake') ? 1 : 0, flaps: S.flapsSet, assist: S.assist };
     const wasGround = flight.onGround;
