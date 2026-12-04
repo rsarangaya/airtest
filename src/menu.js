@@ -60,6 +60,7 @@ export class Menu {
         h += `<div class="row"><label>Flight assist (default)</label><div class="seg">${['Off — full manual', 'Wings level', 'Full assist'].map((n, i) => `<button data-a="set" data-k="assist" data-v="${i}" class="${S.assist === i ? 'on' : ''}">${n}</button>`).join('')}</div></div>
         <div class="row"><label>Stick in the air</label><div class="seg">${[['spring', 'Springs back (responsive)'], ['hold', 'Holds position (like MSFS)']].map(([v, n]) => `<button data-a="set" data-k="stickMode" data-v="${v}" class="${S.stickMode === v ? 'on' : ''}">${n}</button>`).join('')}</div></div>
         <p class="hint">"Springs back": let go of a key and the control returns to centre fast. "Holds": elevator and ailerons stay where you leave them, so the plane keeps rolling or pitching until you counter or press <kbd>5</kbd>. On the ground controls always spring back.</p>
+        <div class="row"><label>Auto-rudder (coordinated turns, no yaw drift)</label><input type="checkbox" ${S.autoRudder ? 'checked' : ''} data-s="autoRudder"></div>
         <div class="row"><label>Mouse sensitivity</label><input type="range" min="0.3" max="2.5" step="0.05" value="${S.sens}" data-s="sens"><output>${S.sens.toFixed(2)}×</output></div>
         <div class="row"><label>Invert pitch / look</label><input type="checkbox" ${S.invertY ? 'checked' : ''} data-s="invertY"></div>`;
       } else if (this.tab === 'world') {

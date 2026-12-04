@@ -7,8 +7,8 @@ const C = (h) => new THREE.Color(h);
 const PAL = { dayZ: C(0x2a62b0), dayH: C(0xa9c4dc), duskZ: C(0x35457a), duskH: C(0xf0905a), nightZ: C(0x02050d), nightH: C(0x0b1424), grayZ: C(0x5d6873), grayH: C(0x808a93) };
 
 export const WEATHER = {
-  clear: { cloud: 0.35, dark: 0, fog: 5.2e-5, rain: 0, wind: 3, turb: 0.05 },
-  cloudy: { cloud: 0.75, dark: 0.25, fog: 6e-5, rain: 0, wind: 6, turb: 0.15 },
+  clear: { cloud: 0.35, dark: 0, fog: 5.2e-5, rain: 0, wind: 1.5, turb: 0.04 },
+  cloudy: { cloud: 0.75, dark: 0.25, fog: 6e-5, rain: 0, wind: 4, turb: 0.12 },
   overcast: { cloud: 1, dark: 0.6, fog: 1.1e-4, rain: 0, wind: 8, turb: 0.25 },
   fog: { cloud: 0.5, dark: 0.25, fog: 6e-4, rain: 0, wind: 2, turb: 0.05 },
   rain: { cloud: 1, dark: 0.8, fog: 2.2e-4, rain: 0.7, wind: 9, turb: 0.45 },

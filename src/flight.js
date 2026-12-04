@@ -10,13 +10,13 @@ const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t
 const V3 = (x, y, z) => new Vector3(x, y, z);
 const BASE = {
   name: 'Skylark 172', desc: 'Friendly trainer. Stable, forgiving and easy to land.', stats: { speed: 2, agility: 3, ease: 5 },
-  engine: 'prop', pfactor: 0.35, thrustFall: 1e9, ab: 0,
+  engine: 'prop', pfactor: 0.05, thrustFall: 1e9, ab: 0,
   mass: 1100, S: 16.2, b: 11.0, c: 1.49,
   Ixx: 1825, Iyy: 2667, Izz: 1285, // pitch(x), yaw(y), roll(z) inertias
   CL0: 0.31, CLa: 4.6, aStall: 0.42, CD0: 0.036, K: 0.062,
-  Cm0: 0.062, Cma: -0.89, Cmq: -14, Cmde: 0.95,   // Cm0 > 0: hands-off trim speed ~ 85 kt; power then changes climb rate, the stick changes speed
-  Clp: -0.47, Clb: -0.02, Clda: 0.178,
-  Cnb: 0.075, Cnr: -0.25, Cndr: 0.12, Cnda: 0.03, CYb: 0.31,
+  Cm0: 0.062, Cma: -0.89, Cmq: -22, Cmde: 1.1,   // Cm0 > 0: hands-off trim speed ~ 85 kt; power then changes climb rate, the stick changes speed
+  Clp: -0.9, Clb: -0.02, Clda: 0.30,
+  Cnb: 0.075, Cnr: -0.45, Cndr: 0.2, Cnda: 0.03, CYb: 0.31,
   maxElev: 0.40, maxAil: 0.30, maxRud: 0.42, slip: 500,
   thrustStatic: 3300, power: 150000,
   wheels: [ // contact points (bottom of tyre), spring k, damping c
@@ -33,7 +33,7 @@ export const SPECS = {
   stunt: {
     ...BASE, name: 'Kestrel X', desc: 'Light aerobatic plane. Twitchy and powerful, happy upside down.', stats: { speed: 3, agility: 5, ease: 3 },
     mass: 760, S: 10.5, b: 7.4, c: 1.45, Ixx: 650, Iyy: 900, Izz: 480, CL0: 0.0, CLa: 4.4, aStall: 0.46, CD0: 0.028, K: 0.06,
-    Cm0: 0.055, Cma: -1.0, Cmq: -16, Cmde: 1.1, maxElev: 0.45, Clp: -0.5, Clb: -0.03, Clda: 0.18, maxAil: 0.45, Cnb: 0.09, Cndr: 0.14, maxRud: 0.45,
+    Cm0: 0.055, Cma: -1.0, Cmq: -24, Cmde: 1.35, maxElev: 0.45, Clp: -1.0, Clb: -0.03, Clda: 0.36, maxAil: 0.45, Cnb: 0.09, Cndr: 0.14, maxRud: 0.45,
     thrustStatic: 4000, power: 180000,
     wheels: [
       { name: 'nose', p: V3(0, -1.25, -1.6), k: 45000, c: 4500, steer: true },
@@ -48,7 +48,7 @@ export const SPECS = {
     ...BASE, name: 'Vector F-9', desc: 'Fast jet with afterburner. Needs a long runway and a steady hand.', stats: { speed: 5, agility: 4, ease: 2 },
     engine: 'jet', pfactor: 0, thrustStatic: 26000, ab: 0.5, thrustFall: 480, slip: 0,
     mass: 4200, S: 20, b: 8.4, c: 2.7, Ixx: 16000, Iyy: 32000, Izz: 9000, CL0: 0.12, CLa: 3.9, aStall: 0.5, CD0: 0.021, K: 0.075,
-    Cm0: 0.02, Cma: -0.8, Cmq: -20, Cmde: 1.0, maxElev: 0.35, Clp: -0.45, Clb: -0.035, Clda: 0.10, maxAil: 0.35, Cnb: 0.09, Cnr: -0.3, Cndr: 0.10, Cnda: 0.02, maxRud: 0.3,
+    Cm0: 0.02, Cma: -0.8, Cmq: -30, Cmde: 1.15, maxElev: 0.35, Clp: -0.9, Clb: -0.035, Clda: 0.20, maxAil: 0.35, Cnb: 0.09, Cnr: -0.3, Cndr: 0.10, Cnda: 0.02, maxRud: 0.3,
     wheels: [
       { name: 'nose', p: V3(0, -1.6, -4.2), k: 150000, c: 16000, steer: true },
       { name: 'left', p: V3(-1.5, -1.6, 0.8), k: 300000, c: 30000, brake: true },
@@ -130,7 +130,8 @@ export class Flight {
     // ---- body-frame air data (relative to the moving air: wind + turbulence)
     this._gt += dt; const gt = this._gt, tb = this.turb * 5;
     this.gust.set(Math.sin(gt * 0.9 + 1) * Math.sin(gt * 0.37), Math.sin(gt * 1.3) * Math.sin(gt * 0.53 + 2) + 0.5 * Math.sin(gt * 2.9), Math.cos(gt * 0.7) * Math.sin(gt * 0.29)).multiplyScalar(tb);
-    const vrel = _g.copy(this.vel).sub(this.wind).sub(this.gust);
+    const wk = this.onGround ? 0.3 : 1;   // wind matters far less to a plane held down by its wheels
+    const vrel = _g.copy(this.vel).addScaledVector(this.wind, -wk).addScaledVector(this.gust, -wk);
     const vb = _v.copy(vrel).applyQuaternion(_qi);
     const V = vb.length();
     this.airspeed = V;
@@ -156,13 +157,14 @@ export class Flight {
         if (alpha > 0.30) pitchCmd -= (alpha - 0.30) * 4;
       } else this.holdPitch = null;
     } else this.holdPitch = null;
+    if (input.autoRudder && !this.onGround && V > 20) yawCmd += clamp(beta * 7, -0.5, 0.5);
     pitchCmd = clamp(pitchCmd + (input.trim || 0), -1, 1); rollCmd = clamp(rollCmd, -1, 1); yawCmd = clamp(yawCmd, -1, 1);
 
     // smooth control surfaces (rate limited)
     const rate = (cur, tgt, r) => cur + clamp(tgt - cur, -r * dt, r * dt);
-    this.elev = rate(this.elev, pitchCmd, 3.2);
-    this.ail = rate(this.ail, rollCmd, 4.5);
-    this.rud = rate(this.rud, yawCmd, 4);
+    this.elev = rate(this.elev, pitchCmd, 7);
+    this.ail = rate(this.ail, rollCmd, 9);
+    this.rud = rate(this.rud, yawCmd, 7);
     this.flapsTarget = input.flaps;
     this.flaps = rate(this.flaps, this.flapsTarget, 0.35);
     this.throttle = rate(this.throttle, input.throttle, 1.5);
@@ -217,7 +219,7 @@ export class Flight {
     const Mx = qS * P.c * (P.Cm0 + P.Cma * aEff + P.Cmq * w.x * P.c / (2 * Vs) - 0.05 * this.flaps) + qcS * P.c * P.Cmde * this.elev * P.maxElev;
     const Mz = qS * P.b * (-P.Clb * beta + P.Clp * w.z * P.b / (2 * Vs)) - qcS * P.b * P.Clda * this.ail * P.maxAil;
     const My = qS * P.b * (-P.Cnb * beta + P.Cnr * w.y * P.b / (2 * Vs) + P.Cnda * this.ail * 0.4) - qcS * P.b * P.Cndr * this.rud * P.maxRud
-      + T * P.pfactor * (1 - smooth(10, 45, V)) * (this.onGround ? 0.25 : 1);   // P-factor / torque: yaws left on full-power takeoff
+      + T * P.pfactor * (1 - smooth(10, 45, V)) * (this.onGround ? 0 : 1);   // P-factor / torque: yaws left on full-power takeoff
     const torque = _t.set(Mx, My, Mz);
 
     // ---- gravity
@@ -247,7 +249,7 @@ export class Flight {
       const vn = vp.dot(_n);
       const stroke = Math.min(d, P.maxStroke * 1.5);
       worstStroke = Math.max(worstStroke, d);
-      let N = wh.k * stroke - wh.c * vn;
+      let N = wh.k * stroke - wh.c * (vn > 0 ? 2.2 : 1) * vn;   // oleo struts damp the rebound harder: no bouncing
       if (d > P.maxStroke) N += 600000 * (d - P.maxStroke);
       N = Math.max(N, 0);
       this.compress[i] = Math.min(d, P.maxStroke);
@@ -265,7 +267,7 @@ export class Flight {
       if (this.throttle < 0.12 && Math.abs(vf) < 1.2 && wh.brake && input.brake >= 0) rolling = Math.max(rolling, 0.8); // parking brake
       const Ff = -Math.tanh(vf / 0.6) * rolling * N;
       const slip = Math.atan2(vl, Math.max(Math.abs(vf), 1.5)), latMu = gk === 1 ? 0.5 : gk === 0 ? 0.38 : 0.3;
-      const Fl = -clamp(slip / 0.12, -1, 1) * latMu * N;   // cornering force builds with slip angle; max ~0.5 g
+      const Fl = -clamp(slip / (wh.steer ? 0.08 : 0.05), -1, 1) * latMu * N;   // cornering force builds with slip angle; max ~0.5 g
       this.wheelSpin[i] = vf;
       const F = _Fw.copy(_n).multiplyScalar(N).addScaledVector(_f, Ff).addScaledVector(_l, Fl);
       _F.add(F);

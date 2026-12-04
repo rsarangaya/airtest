@@ -334,7 +334,7 @@ async function boot() {
     if (suit) { ctl.pitch = ramp(ctl.pitch, input.axisA('forward', 'back') * inv, rp[0], rp[1]); ctl.roll = ramp(ctl.roll, input.axisA('left', 'right'), rr[0], rr[1]); ctl.yaw = ramp(ctl.yaw, input.axisA('rudderL', 'rudderR'), ry[0], ry[1]); }
     else { const g = flight.onGround; const bd = hold ? 1.1 : 3.2, rt = hold ? 4.5 : 8; ctl.pitch = stick(ctl.pitch, input.axisA('forward', 'back') * inv, g ? 2.4 : bd, g ? 4.5 : rt, hold); ctl.roll = stick(ctl.roll, input.axisA('left', 'right'), g ? 2.4 : bd, g ? 4.5 : rt, hold); ctl.yaw = stick(ctl.yaw, input.axisA('rudderL', 'rudderR'), g ? 3 : 3.2, g ? 4.5 : 8, false); }
     const pitch = ctl.pitch, roll = ctl.roll, yaw = ctl.yaw;
-    const inp = { trim: suit ? 0 : S.trim, climb, pitch, roll, yaw, steer: clamp(yaw + roll, -1, 1), throttle: S.throttle, brake: input.on('brake') ? 1 : 0, flaps: S.flapsSet, assist: S.assist };
+    const inp = { trim: suit ? 0 : S.trim, climb, pitch, roll, yaw, steer: clamp(yaw + roll, -1, 1), throttle: S.throttle, brake: input.on('brake') ? 1 : 0, flaps: S.flapsSet, assist: S.assist, autoRudder: cfg.autoRudder };
     const wasGround = flight.onGround;
     flight.step(dt, inp);
     if (suit) {
@@ -406,7 +406,7 @@ async function boot() {
       shake(dt, f);
       camera.fov += (74 - camera.fov) * Math.min(1, dt * 4);
     } else {
-      const lagF = 1 - Math.exp(-dt * 5.5), lagU = 1 - Math.exp(-dt * 2.2);
+      const lagF = 1 - Math.exp(-dt * 14), lagU = 1 - Math.exp(-dt * 6);
       C.fwd.lerp(pf, lagF).normalize();
       _v2.copy(pu).lerp(WORLD_UP, 0.6).normalize();
       C.up.lerp(_v2, lagU).normalize();
