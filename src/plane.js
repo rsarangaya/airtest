@@ -108,10 +108,10 @@ export class Plane {
     };
     this.wheels = [];
     const mkMain = (side) => {
-      const grp = new THREE.Group(); grp.position.set(side * 1.1, -1.1, 0.25); B.add(grp);
+      const grp = new THREE.Group(); grp.position.set(side * 1.3, -1.1, 0.25); B.add(grp);
       const w = mkWheel(0.3, 0.16); grp.add(w);
       const pant = add(new THREE.SphereGeometry(1, 14, 10), white, grp, 0, 0.0, 0.0); pant.scale.set(0.12, 0.38, 0.75);
-      const leg = add(new THREE.CylinderGeometry(0.04, 0.05, 1.05, 8), gearMat, B, side * 0.78, -0.58, 0.25); leg.rotation.z = side * 0.55;
+      const leg = add(new THREE.CylinderGeometry(0.04, 0.05, 1.15, 8), gearMat, B, side * 0.9, -0.58, 0.25); leg.rotation.z = side * 0.6;
       this.wheels.push({ grp, wheel: w, base: grp.position.y, side });
     };
     mkMain(-1); mkMain(1);

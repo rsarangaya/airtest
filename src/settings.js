@@ -12,6 +12,7 @@ export const ACTIONS = [
   ['throttleDown', 'Throttle down', ['ControlLeft', 'KeyC']],
   ['brake', 'Wheel brakes', ['Space']],
   ['flaps', 'Flaps (cycle)', ['KeyG']],
+  ['center', 'Centre the controls', ['Digit5', 'Numpad5']],
   ['trimUp', 'Trim nose up', ['KeyZ']],
   ['trimDown', 'Trim nose down', ['KeyX']],
   ['assist', 'Assist (off / level / full)', ['KeyT']],
@@ -26,7 +27,7 @@ export const ACTIONS = [
 ];
 
 export const DEFAULTS = {
-  plane: 'cessna', hour: 11, flow: 'off', weather: 'clear', renderer: 'webgl', captureKeys: true, pixelRatio: 1.75, autoRes: true, shadows: true, trees: 1, volume: 0.6, sens: 1, invertY: false, assist: 0,
+  plane: 'cessna', stick: 'hold', hour: 11, flow: 'off', weather: 'clear', renderer: 'webgl', captureKeys: true, pixelRatio: 1.75, autoRes: true, shadows: true, trees: 1, volume: 0.6, sens: 1, invertY: false, assist: 0,
   keys: Object.fromEntries(ACTIONS.map(([id, , k]) => [id, k.slice()])),
 };
 

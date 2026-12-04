@@ -13,16 +13,16 @@ const BASE = {
   engine: 'prop', pfactor: 0.35, thrustFall: 1e9, ab: 0,
   mass: 1100, S: 16.2, b: 11.0, c: 1.49,
   Ixx: 1825, Iyy: 2667, Izz: 1285, // pitch(x), yaw(y), roll(z) inertias
-  CL0: 0.31, CLa: 4.6, aStall: 0.42, CD0: 0.031, K: 0.057,
-  Cm0: 0.0, Cma: -0.89, Cmq: -18, Cmde: 0.95,
-  Clp: -0.47, Clb: -0.089, Clda: 0.178,
+  CL0: 0.31, CLa: 4.6, aStall: 0.42, CD0: 0.036, K: 0.062,
+  Cm0: 0.062, Cma: -0.89, Cmq: -14, Cmde: 0.95,   // Cm0 > 0: hands-off trim speed ~ 85 kt; power then changes climb rate, the stick changes speed
+  Clp: -0.47, Clb: -0.02, Clda: 0.178,
   Cnb: 0.075, Cnr: -0.25, Cndr: 0.12, Cnda: 0.03, CYb: 0.31,
   maxElev: 0.40, maxAil: 0.30, maxRud: 0.42, slip: 500,
   thrustStatic: 3300, power: 150000,
   wheels: [ // contact points (bottom of tyre), spring k, damping c
     { name: 'nose', p: V3(0, -1.4, -1.95), k: 55000, c: 5500, steer: true },
-    { name: 'left', p: V3(-1.1, -1.4, 0.25), k: 85000, c: 8000, brake: true },
-    { name: 'right', p: V3(1.1, -1.4, 0.25), k: 85000, c: 8000, brake: true },
+    { name: 'left', p: V3(-1.3, -1.4, 0.25), k: 85000, c: 8000, brake: true },
+    { name: 'right', p: V3(1.3, -1.4, 0.25), k: 85000, c: 8000, brake: true },
     { name: 'tail', p: V3(0, -0.45, 4.9), k: 140000, c: 18000, skid: true }, // tail-cone skid: scrapes instead of crashing
   ],
   hard: [V3(0, -0.2, -3.1), V3(-5.5, 0.7, 0.0), V3(5.5, 0.7, 0.0), V3(0, -0.75, 0.2)], // touching the ground here = crash
@@ -33,12 +33,12 @@ export const SPECS = {
   stunt: {
     ...BASE, name: 'Kestrel X', desc: 'Light aerobatic plane. Twitchy and powerful, happy upside down.', stats: { speed: 3, agility: 5, ease: 3 },
     mass: 760, S: 10.5, b: 7.4, c: 1.45, Ixx: 650, Iyy: 900, Izz: 480, CL0: 0.0, CLa: 4.4, aStall: 0.46, CD0: 0.028, K: 0.06,
-    Cm0: 0.055, Cma: -1.0, Cmq: -16, Cmde: 1.1, maxElev: 0.45, Clp: -0.5, Clb: -0.05, Clda: 0.18, maxAil: 0.45, Cnb: 0.09, Cndr: 0.14, maxRud: 0.45,
+    Cm0: 0.055, Cma: -1.0, Cmq: -16, Cmde: 1.1, maxElev: 0.45, Clp: -0.5, Clb: -0.03, Clda: 0.18, maxAil: 0.45, Cnb: 0.09, Cndr: 0.14, maxRud: 0.45,
     thrustStatic: 4000, power: 180000,
     wheels: [
       { name: 'nose', p: V3(0, -1.25, -1.6), k: 45000, c: 4500, steer: true },
-      { name: 'left', p: V3(-1.0, -1.25, 0.2), k: 70000, c: 6500, brake: true },
-      { name: 'right', p: V3(1.0, -1.25, 0.2), k: 70000, c: 6500, brake: true },
+      { name: 'left', p: V3(-1.2, -1.25, 0.2), k: 70000, c: 6500, brake: true },
+      { name: 'right', p: V3(1.2, -1.25, 0.2), k: 70000, c: 6500, brake: true },
       { name: 'tail', p: V3(0, -0.4, 4.1), k: 110000, c: 14000, skid: true },
     ],
     hard: [V3(0, -0.1, -2.7), V3(-3.7, 0.5, 0), V3(3.7, 0.5, 0), V3(0, -0.6, 0.2)],
@@ -48,7 +48,7 @@ export const SPECS = {
     ...BASE, name: 'Vector F-9', desc: 'Fast jet with afterburner. Needs a long runway and a steady hand.', stats: { speed: 5, agility: 4, ease: 2 },
     engine: 'jet', pfactor: 0, thrustStatic: 26000, ab: 0.5, thrustFall: 480, slip: 0,
     mass: 4200, S: 20, b: 8.4, c: 2.7, Ixx: 16000, Iyy: 32000, Izz: 9000, CL0: 0.12, CLa: 3.9, aStall: 0.5, CD0: 0.021, K: 0.075,
-    Cm0: 0.02, Cma: -0.8, Cmq: -20, Cmde: 1.0, maxElev: 0.35, Clp: -0.45, Clb: -0.07, Clda: 0.10, maxAil: 0.35, Cnb: 0.09, Cnr: -0.3, Cndr: 0.10, Cnda: 0.02, maxRud: 0.3,
+    Cm0: 0.02, Cma: -0.8, Cmq: -20, Cmde: 1.0, maxElev: 0.35, Clp: -0.45, Clb: -0.035, Clda: 0.10, maxAil: 0.35, Cnb: 0.09, Cnr: -0.3, Cndr: 0.10, Cnda: 0.02, maxRud: 0.3,
     wheels: [
       { name: 'nose', p: V3(0, -1.6, -4.2), k: 150000, c: 16000, steer: true },
       { name: 'left', p: V3(-1.5, -1.6, 0.8), k: 300000, c: 30000, brake: true },
@@ -202,7 +202,7 @@ export class Flight {
     const dens = Math.pow(rho / 1.225, 0.8);
     const th = this.throttle;
     const T = P.engine === 'prop'
-      ? (0.03 + 0.97 * th) * Math.min(P.thrustStatic, P.power / Math.max(V, 5)) * dens
+      ? (0.03 + 0.97 * th) * Math.min(P.thrustStatic, P.power / Math.max(V, 5)) * dens - (1 - th) * (1 - th) * 0.5 * rho * V * V * 0.2 // idle prop windmilling drag
       : (0.04 + 0.96 * th) * P.thrustStatic * Math.max(0.15, 1 - V / P.thrustFall) * (1 + P.ab * smooth(0.88, 1, th)) * dens; // jets: afterburner at the top of the throttle
     _f.set(0, 0, -1).applyQuaternion(q);
     _F.addScaledVector(_f, T);
@@ -226,7 +226,7 @@ export class Flight {
     // ---- landing gear & ground
     let contacts = 0, worstStroke = 0;
     const steerIn = input.steer;
-    const steerAngle = steerIn * 0.52 / (1 + this.groundSpeed / 6);   // nose-wheel steering fades quickly with speed
+    const wb = Math.abs(P.wheels[1].p.z - P.wheels[0].p.z), gs = this.groundSpeed, steerAngle = steerIn * Math.min(0.52, Math.atan(0.3 * G * wb / Math.max(gs * gs, 4)));   // at most ~0.3 g of lateral acceleration
     this.steerAngle = steerAngle;
     const gT = _gT.set(0, 0, 0), low = this.pos.y - ghc < 45; // nothing to touch when high up
     for (let i = 0; i < P.wheels.length; i++) {
@@ -264,7 +264,8 @@ export class Flight {
       if (wh.brake) rolling += input.brake * 0.28;
       if (this.throttle < 0.12 && Math.abs(vf) < 1.2 && wh.brake && input.brake >= 0) rolling = Math.max(rolling, 0.8); // parking brake
       const Ff = -Math.tanh(vf / 0.6) * rolling * N;
-      const Fl = -Math.tanh(vl / 0.5) * mu * N;
+      const slip = Math.atan2(vl, Math.max(Math.abs(vf), 1.5)), latMu = gk === 1 ? 0.5 : gk === 0 ? 0.38 : 0.3;
+      const Fl = -clamp(slip / 0.12, -1, 1) * latMu * N;   // cornering force builds with slip angle; max ~0.5 g
       this.wheelSpin[i] = vf;
       const F = _Fw.copy(_n).multiplyScalar(N).addScaledVector(_f, Ff).addScaledVector(_l, Fl);
       _F.add(F);
