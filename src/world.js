@@ -43,6 +43,24 @@ function ridged(x, z, baseWave, minWave, maxOct) {
   return s;
 }
 
+export { fbm };
+
+// ---------------------------------------------------------------- planet + moon (the flat game world is the tangent patch at the origin)
+export const PLANET = { R: 150000, g0: 9.81, name: 'Skyhaven' };
+PLANET.mu = PLANET.g0 * PLANET.R * PLANET.R;          // surface gravity g0
+PLANET.centre = [0, -PLANET.R, 0];                    // the world's y = 0 plane is tangent to the planet at the origin
+export const MOON = { name: 'Luna', R: 35000, dist: 900000, g0: 1.6 };
+MOON.mu = MOON.g0 * MOON.R * MOON.R;
+/** Gravity at a point: magnitude toward the planet, direction straight down in the flat world and radial high up. */
+export const GV = { g: PLANET.g0, x: 0, y: -1, z: 0 };
+export function gravityAt(x, y, z) {
+  const cy = y + PLANET.R, r = Math.hypot(x, cy, z), alt = r - PLANET.R;
+  GV.g = r > PLANET.R ? PLANET.mu / (r * r) : PLANET.g0;
+  const w = smooth(30000, 80000, alt);                 // below ~30 km the world is flat, above it gravity turns radial (orbits)
+  const dx = -x / r * w, dy = -cy / r * w - (1 - w), dz = -z / r * w, l = Math.hypot(dx, dy, dz) || 1;
+  GV.x = dx / l; GV.y = dy / l; GV.z = dz / l; return GV;
+}
+
 // ---------------------------------------------------------------- places
 export const AIRFIELDS = [
   { id: 'A', name: 'Skyhaven Field', x: 0, z: 0, heading: 0, len: 1800, wid: 36 },
@@ -61,17 +79,16 @@ const rgt = (h) => [Math.cos(h), Math.sin(h)];
 
 // ---------------------------------------------------------------- terrain
 const SEA_X = [-9500, -2800];
-export function heightRaw(x, z, minWave = 20) {
+export function heightRaw(x, z, minWave = 20, noSea = false) {
   let h = 135 + 200 * fbm(x, z, 18000, minWave, 4);
-  h -= 420 * (1 - smooth(SEA_X[0], SEA_X[1], x));         // western sea
-  h -= 380 * smooth(-12000, -16000, z);                   // northern sea
+  if (!noSea) { h -= 420 * (1 - smooth(SEA_X[0], SEA_X[1], x)); h -= 380 * smooth(-12000, -16000, z); } // western and northern sea
   const dA = Math.hypot(x - A.x, z - A.z), dB = Math.hypot(x - B.x, z - B.z);
   let clear = smooth(2200, 5500, dA) * smooth(2200, 5500, dB);
   for (const c of CITIES) clear *= smooth(c.r + 600, c.r + 2200, Math.hypot(x - c.x, z - c.z));
   const mm = smooth(-0.25, 0.12, fbm(x + 31000, z - 17000, 11000, minWave, 3) + 0.1);
-  const r = ridged(x, z, 3600, minWave, 5);
+  const r = minWave > 2500 ? 0.3 : ridged(x, z, 3600, minWave, 5);   // coarse (planet-scale) sampling: smooth mid-height ranges instead of pixel-sized ridges
   h += mm * clear * 3000 * Math.pow(r, 1.7);
-  h += (14 + 26 * clear) * fbm(x, z, 900, minWave, 4) * 2;
+  if (minWave < 600) h += (14 + 26 * clear) * fbm(x, z, 900, minWave, 4) * 2;   // small hills: skipped for coarse (planet-scale) sampling
   if (minWave <= 30) h += 2.2 * vnoise(x / 24, z / 24);
   return h;
 }

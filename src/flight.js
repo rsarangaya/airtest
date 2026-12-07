@@ -3,7 +3,7 @@
 // Body axes: +X right, +Y up, forward = -Z.  Units are SI.
 import { Vector3, Quaternion } from 'three';
 
-const G = 9.81;
+const G = 9.81, GDEF = { g: G, x: 0, y: -1, z: 0 };
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
@@ -126,6 +126,7 @@ export class Flight {
 
   _sub(dt, input) {
     const P = this.spec, q = this.quat;
+    const gv = this.world.gravityAt ? this.world.gravityAt(this.pos.x, this.pos.y, this.pos.z) : GDEF, gm = gv.g;
     _qi.copy(q).invert();
     // ---- body-frame air data (relative to the moving air: wind + turbulence)
     this._gt += dt; const gt = this._gt, tb = this.turb * 5;
@@ -223,7 +224,7 @@ export class Flight {
     const torque = _t.set(Mx, My, Mz);
 
     // ---- gravity
-    _F.y -= P.mass * G;
+    _F.x += gv.x * P.mass * gm; _F.y += gv.y * P.mass * gm; _F.z += gv.z * P.mass * gm;
 
     // ---- landing gear & ground
     let contacts = 0, worstStroke = 0;
@@ -318,7 +319,7 @@ export class Flight {
     q.multiply(_q).normalize();
 
     // load factor (for camera shake / HUD)
-    const aOnly = _aero.multiplyScalar(1 / (P.mass * G)).applyQuaternion(_qi);
+    const aOnly = _aero.multiplyScalar(1 / (P.mass * gm)).applyQuaternion(_qi);
     this.gLoad += (aOnly.y + (this.onGround ? 1 : 0) - this.gLoad) * Math.min(1, dt * 6);
     this.shake = this.stalled ? 1 : this.stallWarn ? 0.35 : 0;
   }
@@ -355,6 +356,7 @@ export class SuitFlight extends Flight {
 
   _sub(dt, input) {
     const P = this.spec, q = this.quat, w = this.omega;
+    const gv = this.world.gravityAt ? this.world.gravityAt(this.pos.x, this.pos.y, this.pos.z) : GDEF, gm = gv.g;
     _qi.copy(q).invert();
     this._gt += dt; const gt = this._gt, tb = this.turb * 5;
     this.gust.set(Math.sin(gt * 0.9 + 1) * Math.sin(gt * 0.37), Math.sin(gt * 1.3) * Math.sin(gt * 0.53 + 2) + 0.5 * Math.sin(gt * 2.9), Math.cos(gt * 0.7) * Math.sin(gt * 0.29)).multiplyScalar(tb);
@@ -376,7 +378,7 @@ export class SuitFlight extends Flight {
     const Tmax = P.thrustStatic * Math.pow(rho / 1.225, 0.8);
     if (hy > 0.55) {
       const vsT = climb > 0 ? 8 : climb < 0 ? -Math.min(6, 0.8 + Math.max(this.agl, 0) * 0.5) : 0; // descending flares into a soft touchdown
-      const need = P.mass * (G + clamp((vsT - this.vel.y) * 3, -9, 12)) / Math.max(hy, 0.5);
+      const need = P.mass * (gm + clamp((vsT - this.vel.y) * 3, -9, 12)) / Math.max(hy, 0.5);
       this.throttle += (clamp(need / Tmax, 0, 1) - this.throttle) * Math.min(1, dt * 6); this.manual = this.throttle;
     } else if (hy < 0.35) { // prone: Shift/Ctrl set the engine power (down to idle = glide), Space = boost
       this.manual = clamp(this.manual + climb * 0.6 * dt, 0, 1); this.throttle += ((input.brake ? 1 : this.manual) - this.throttle) * Math.min(1, dt * 4);
@@ -396,7 +398,7 @@ export class SuitFlight extends Flight {
       if (ll > 1e-4) liftDir.multiplyScalar(1 / ll);
       _F.addScaledVector(liftDir, qd * P.S * CL).addScaledVector(vhat, -qd * P.S * CD).addScaledVector(right, -P.CYb * beta * qd * P.S);
     }
-    _F.addScaledVector(_f, T); _F.y -= P.mass * G;
+    _F.addScaledVector(_f, T); _F.x += gv.x * P.mass * gm; _F.y += gv.y * P.mass * gm; _F.z += gv.z * P.mass * gm;
     if (climb) _F.y += P.mass * clamp((climb * 12 - this.vel.y) * 2, -14, 14) * wp; // vectored turbines: up/down in any attitude
     if (hy > 0.55 && V < 20) { const d = Math.exp(-dt * 0.3); this.vel.x *= d; this.vel.z *= d; } // hovering bleeds off drift
 

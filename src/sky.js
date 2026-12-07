@@ -13,7 +13,7 @@ export class Sky {
     const d = new THREE.Vector3();
     for (let i = 0; i < p.count; i++) { d.set(p.getX(i), p.getY(i), p.getZ(i)).normalize(); this.dirs.set([d.x, d.y, d.z], i * 3); }
     geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(p.count * 3), 3));
-    this.dome = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false, toneMapped: false }));
+    this.dome = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false, toneMapped: false, transparent: true }));
     this.dome.renderOrder = -100; this.dome.frustumCulled = false;
     scene.add(this.dome);
     // stars (fade in at night) and moon

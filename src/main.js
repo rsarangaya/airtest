@@ -16,6 +16,7 @@ import { FX } from './fx.js';
 import { store } from './settings.js';
 import { Menu } from './menu.js';
 import { Tutorial } from './tutorial.js';
+import { Space } from './space.js';
 
 const $ = (id) => document.getElementById(id);
 const _cE = new THREE.Vector3(), _cR = new THREE.Vector3(), _cU = new THREE.Vector3(), _cB = new THREE.Vector3(), _cD = new THREE.Vector3(), _cL = new THREE.Vector3(), _eul = new THREE.Euler(), KT = 1.94384, ZERO = new THREE.Vector3(), clamp = W.clamp, TAU = Math.PI * 2, WORLD_UP = new THREE.Vector3(0, 1, 0);
@@ -60,13 +61,14 @@ async function boot() {
 
   // ------------------------------------------------------------------ world
   setStatus('Building world…', 0.05);
-  const terrain = new Terrain(scene), water = new Water(scene), sky = new Sky(scene, camera);
-  const forest = new Forest(scene), cities = new Cities(scene), airfields = new Airfields(scene);
+  const lowWorld = new THREE.Group(); scene.add(lowWorld);   // everything that only exists near the ground; hidden when you are high up
+  const terrain = new Terrain(lowWorld), water = new Water(lowWorld), sky = new Sky(scene, camera);
+  const forest = new Forest(lowWorld), cities = new Cities(lowWorld), airfields = new Airfields(lowWorld);
   const A = W.AIRFIELDS[0], B = W.AIRFIELDS[1];
   const fx = new FX(scene, camera, W.height);
   const physWorld = {
     height: W.height, normalAt: W.normalAt, surfaceAt: W.surfaceAt,
-    heightGround: W.heightGround, G: W.G,
+    heightGround: W.heightGround, G: W.G, gravityAt: W.gravityAt,
     collide: (x, yb, z, r, yt) => airfields.collide(x, yb, z, r, yt) || cities.collide(x, yb, z, r, yt),
   };
   const hud = new Hud(); const input = new Input(canvas); const sound = new Sound();
@@ -75,6 +77,7 @@ async function boot() {
   const makeModel = (id) => models[id] || (models[id] = (() => { const m = id === 'cessna' ? new Plane() : id === 'vulture' ? new Vulture() : new Aircraft(AIRCRAFT[id], SPECS[id]); scene.add(m.root); return m; })());
   const planeFlight = new Flight(physWorld), suitFlight = new SuitFlight(physWorld); let flight = planeFlight, pack = null;
   const suitWorn = () => cfg.plane === 'vulture';
+  const space = new Space();
   const atmo = new Atmosphere({ scene, sky, sun, hemi, cities, onThunder: () => sound.thump(3) });
   atmo.setHour(cfg.hour); atmo.flow = cfg.flow; atmo.setWeather(cfg.weather);
   const lamp = new THREE.SpotLight(0xfff0d0, 0, 800, 0.3, 0.6, 1.1); scene.add(lamp, lamp.target); // landing light
@@ -119,6 +122,7 @@ async function boot() {
   function teleport(n) {
     const fwdB = B.fwd;
     if (n === 1) { flight.reset(new THREE.Vector3(0, A.alt + cgh(), A.len / 2 - 80), 0); S.dest = B; }
+    else if (n === 4) { flight.reset(new THREE.Vector3(0, 140000, 0), 0, 0); S.dest = B; }
     else if (n === 2) { const u = -(B.len / 2 - 60); flight.reset(new THREE.Vector3(B.x + fwdB[0] * u, B.alt + cgh(), B.z + fwdB[1] * u), B.heading); S.dest = A; }
     else { const u = -3300; flight.reset(new THREE.Vector3(B.x + fwdB[0] * u, B.alt + 300, B.z + fwdB[1] * u), B.heading, 38); S.dest = B; flight.flaps = 0.33; S.flapsSet = 1 / 3; S.throttle = 0.3; }
     if (suitWorn() && n < 3) flight.ignite(flight.pos.clone(), n === 1 ? 0 : B.heading);
@@ -227,7 +231,7 @@ async function boot() {
     stats.minutes += dt / 60;
     if (input.hitA('mute')) { S.muted = !S.muted; sound.setMuted(S.muted); hud.toast(S.muted ? 'Sound off' : 'Sound on', 1200); }
     if (input.hitA('respawn')) respawn();
-    for (const k of [1, 2, 3]) if (input.hit('Digit' + k)) teleport(k);
+    for (const k of [1, 2, 3, 4]) if (input.hit('Digit' + k)) teleport(k);
     if (input.hitA('light')) { S.light = !S.light; hud.toast(S.light ? 'Landing light on' : 'Landing light off', 1200); }
     if (input.hitA('timeSkip')) { atmo.setHour(atmo.hour + 3); cfg.hour = atmo.hour; hud.toast('Time ' + atmo.clock, 1400); }
     if (input.hitA('weather')) { const i = (WEATHER_IDS.indexOf(atmo.weather) + 1) % WEATHER_IDS.length; atmo.setWeather(WEATHER_IDS[i]); cfg.weather = WEATHER_IDS[i]; hud.toast('Weather: ' + WEATHER_IDS[i], 1600); }
@@ -440,14 +444,20 @@ async function boot() {
     const focus = flying ? flight.pos : S.foot.pos;
     const cp = camera.position;
     if (S.debugCam) { camera.position.set(...S.debugCam.pos); camera.up.set(0, 1, 0); camera.lookAt(...S.debugCam.at); if (S.debugCam.fov) { camera.fov = S.debugCam.fov; camera.updateProjectionMatrix(); } }
+    // altitude: the sky fades to space, the ground layer is swapped for the planet
+    const alt = Math.max(0, cp.y), spaceK = W.smooth(15000, 60000, alt), near = alt < 55000;
+    lowWorld.visible = near; sky.dome.material.opacity = 1 - spaceK; atmo.spaceK = spaceK;
+    sky.stars.visible = alt < 20000; sky.clouds.mesh.visible = alt < 40000;
     // streaming
-    terrain.update(cp.x, cp.z);
+    if (near) terrain.update(cp.x, cp.z);
     const agl = flying ? flight.agl : 0;
-    forest.update(cp.x, cp.y, cp.z, Math.max(0, cp.y - W.height(cp.x, cp.z)));
-    water.update(cp.x, cp.z, S.t);
+    if (near) { forest.update(cp.x, cp.y, cp.z, Math.max(0, cp.y - W.height(cp.x, cp.z))); water.update(cp.x, cp.z, S.t); }
     sky.update(cp, S.t, camera);
     atmo.update(S.paused ? 0 : dt, cp, flying ? flight.vel : ZERO);
     flight.wind.copy(atmo.wind); flight.turb = atmo.turb;
+    scene.fog.density *= 1 + 5 * W.smooth(20000, 50000, alt);   // haze swallows the far edge of the ground before it is hidden
+    if (alt > 25000) sky.moon.visible = false;                  // the real 3D moon takes over
+    space.active = alt > 12000; if (space.active) space.update(camera, atmo.sunDir, atmo.moonDir, spaceK, S.t);
     const lampOn = flying && S.light && atmo.night > 0.05 && !flight.crashed;
     lamp.intensity = lampOn ? 14000 * atmo.night : 0;
     if (lampOn) { lamp.position.copy(plane.root.localToWorld(_v.set(0, -0.3, -2.5))); lamp.target.position.copy(plane.root.localToWorld(_v2.set(0, -6, -70))); }
@@ -458,7 +468,7 @@ async function boot() {
     // HUD + audio
     hud.update(dt, { mode: S.mode, flight, pos: flying ? flight.pos : S.foot.pos, agl, heading: S.heading, dt, dest: S.dest, flapsSet: S.flapsSet, assist: S.assist, trim: S.trim, stick: ctl });
     sound.update({ kind: flight.spec.engine, rain: atmo.cur.rain, inPlane: flying, rpm: flight.rpm, throttle: flight.throttle, airspeed: flight.airspeed, onGround: flight.onGround, groundSpeed: flight.groundSpeed, stallWarn: flight.stallWarn, crashed: !!flight.crashed, dist: S.foot.pos.distanceTo(flight.pos) });
-    renderer.render(scene, camera);
+    space.render(renderer, scene, camera, atmo.bg);
     // fps probe for the console
     fpsAcc += dt; fpsN++; if (fpsAcc > 2) { window.__fps = Math.round(fpsN / fpsAcc); fpsAcc = 0; fpsN = 0; }
   }

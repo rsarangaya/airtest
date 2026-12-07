@@ -28,5 +28,6 @@ on foot WASD · Shift run · F board/exit. Flying: W/S pitch · A/D roll · Q/E 
 - `src/menu.js` + `settings.js` – start/pause menu, options with key rebinding, save slots (localStorage)
 - `src/flight.js` holds per-aircraft specs; `plane.js` (Cessna, generic jet/aerobatic builder) and `vulture.js` are built lazily on first use. The Vulture is a worn suit, not a plane: you walk normally, press F outside to fire the engines (auto hover-hold, lean to fly) and land upright to walk again (`SuitFlight` in `flight.js`)
 - `src/atmosphere.js` – time of day, weather, rain, wind/turbulence, lightning
+- `src/space.js`, `planet-bake.js`, `planet-worker.js` – the planet (R = 150 km) and moon, drawn in a separate deep-range pass above ~12 km; sky fades to space, the ground layer is swapped for the globe above ~55 km. Gravity weakens with height and turns radial high up (`gravityAt` in `world.js`). Key `4` teleports to 140 km for a look
 - `src/hud.js` – instruments, attitude indicator, altitude-scaled minimap
 - `vendor/three` – three.js r187 (MIT)

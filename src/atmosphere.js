@@ -23,6 +23,7 @@ export class Atmosphere {
     this.hour = 11; this.flow = 'off'; this.weather = 'clear'; this.cur = { ...WEATHER.clear };
     this.sunDir = new THREE.Vector3(); this.moonDir = new THREE.Vector3(); this.lastE = 9; this.lastD = 9;
     this.night = 0; this.fogColor = new THREE.Color(); this.lightningT = 8; this.flashT = 0; this.rainOn = 0;
+    this.bg = scene.background; this.spaceK = 0; this._sk = 0;
     this.flashEl = document.getElementById('flash'); this.wind = new THREE.Vector3(); this.turb = 0;
     // rain: one LineSegments draw call; particles live in a box around the camera
     this.N = 1800; this.rp = new Float32Array(this.N * 3); for (let i = 0; i < this.N; i++) this.rp.set([(Math.random() - 0.5) * 90, (Math.random() - 0.5) * 70, (Math.random() - 0.5) * 90], i * 3);
@@ -48,12 +49,12 @@ export class Atmosphere {
     const sunC = C(0xfff1d0).lerp(C(0xff8a40), duskK);
     this.sky.recolor(this.sunDir, zen, hor, sunC, (1 - dark * 0.9) * smooth(-0.15, 0.05, e));
     this.sky.moonDir = this.moonDir;
-    this.fogColor.copy(hor).convertSRGBToLinear(); this.scene.fog.color.copy(this.fogColor); this.scene.background.copy(this.fogColor);
+    this.fogColor.copy(hor).convertSRGBToLinear(); this.scene.fog.color.copy(this.fogColor); this.bg.copy(this.fogColor);
     // lights
     const sunI = 3.4 * smooth(0, 0.25, e) * (1 - 0.65 * dark), moonI = 0.65 * smooth(0, 0.2, -e) * (1 - 0.6 * dark);
     this.baseSun = e >= 0 ? sunI : moonI;
     this.sun.color.set(e >= 0 ? 0xfff0d8 : 0x9fb4ff).lerp(C(0xff9a50), e >= 0 ? duskK * 0.8 : 0);
-    this.hemi.intensity = 0.34 + 1.0 * dayK * (1 - 0.3 * dark) + 0.05 * (1 - dayK);
+    this.hemi.intensity = (0.34 + 1.0 * dayK * (1 - 0.3 * dark) + 0.05 * (1 - dayK)) * (1 - 0.85 * this.spaceK);   // no air, no sky light
     this.hemi.color.copy(C(0x1c2a48).lerp(C(0xbcd6ff), dayK)); this.hemi.groundColor.copy(C(0x14140f).lerp(C(0x6b6a52), dayK));
     this.night = 1 - smooth(-0.1, 0.12, e);
     this.sky.stars.material.opacity = smooth(0.05, -0.2, e) * (1 - dark * 0.92);
@@ -64,6 +65,7 @@ export class Atmosphere {
 
   update(dt, cam, camVel) {
     this.hour = (this.hour + dt * FLOW[this.flow]) % 24;
+    if (Math.abs(this.spaceK - this._sk) > 0.01) { this._sk = this.spaceK; this.lastE = 9; }
     const T = WEATHER[this.weather], k = 1 - Math.exp(-dt * 0.25), c = this.cur;
     for (const key of Object.keys(T)) c[key] += (T[key] - c[key]) * k;
     this.apply(false);

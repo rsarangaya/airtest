@@ -6,7 +6,7 @@ const deg = (r) => ((r * 180 / Math.PI) % 360 + 360) % 360;
 export class Hud {
   constructor() {
     const $ = (id) => document.getElementById(id);
-    this.el = { speed: $('i-speed'), alt: $('i-alt'), vs: $('i-vs'), hdg: $('i-hdg'), thr: $('i-thr'), flaps: $('i-flaps'), msg: $('msg'), toast: $('toast'), nav: $('nav'), prompt: $('prompt'), flight: $('flight'), stall: $('stall'), g: $('i-g'), assist: $('i-assist'), gear: $('i-gear'), trim: $('i-trim'), stick: $('i-stick') };
+    this.el = { speed: $('i-speed'), alt: $('i-alt'), altu: $('i-altu'), vs: $('i-vs'), hdg: $('i-hdg'), thr: $('i-thr'), flaps: $('i-flaps'), msg: $('msg'), toast: $('toast'), nav: $('nav'), prompt: $('prompt'), flight: $('flight'), stall: $('stall'), g: $('i-g'), assist: $('i-assist'), gear: $('i-gear'), trim: $('i-trim'), stick: $('i-stick') };
     this.att = $('att'); this.mini = $('mini');
     this.actx = this.att.getContext('2d'); this.mctx = this.mini.getContext('2d');
     this.mapCanvas = null; this.toastT = 0; this.acc = 0;
@@ -48,7 +48,7 @@ export class Hud {
     if (this.acc < 0.06) return; this.acc = 0;
     const e = this.el;
     e.speed.textContent = Math.round(f.airspeed * KT);
-    e.alt.textContent = Math.round(f.pos.y * FT);
+    if (f.pos.y > 20000) { e.alt.textContent = (f.pos.y / 1000).toFixed(1); e.altu.textContent = 'km'; } else { e.alt.textContent = Math.round(f.pos.y * FT); e.altu.textContent = 'ft'; }
     e.vs.textContent = Math.round(f.vs * FT * 60 / 10) * 10;
     e.hdg.textContent = String(Math.round(deg(f.heading))).padStart(3, '0');
     e.thr.style.height = Math.round(f.throttle * 100) + '%';
