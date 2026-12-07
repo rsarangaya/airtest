@@ -1,6 +1,7 @@
-import { terrainChunk } from './world.js';
+import { patchData } from './world.js';
 
 self.onmessage = (e) => {
-  const r = terrainChunk(e.data.level, e.data.cx, e.data.cz);
-  self.postMessage(r, [r.h.buffer, r.n.buffer, r.c.buffer]);
+  const m = e.data, r = patchData(m.face, m.level, m.i, m.j); r.key = m.key;
+  const tr = [r.pos.buffer, r.nor.buffer, r.col.buffer, r.uv.buffer]; if (r.wpos) tr.push(r.wpos.buffer);
+  self.postMessage(r, tr);
 };

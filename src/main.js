@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import * as W from './world.js';
 import { Flight, SuitFlight, SPECS } from './flight.js';
-import { Terrain, Water } from './terrain.js';
+import { Terrain } from './terrain.js';
+import { CENTRE, frameAt, newFrame, basisQuat } from './frame.js';
 import { Sky, SUN_DIR, HAZE } from './sky.js';
 import { Forest, Cities } from './scenery.js';
 import { Airfields } from './airfield.js';
@@ -62,15 +63,17 @@ async function boot() {
   // ------------------------------------------------------------------ world
   setStatus('Building world…', 0.05);
   const lowWorld = new THREE.Group(); scene.add(lowWorld);   // everything that only exists near the ground; hidden when you are high up
-  const terrain = new Terrain(lowWorld), water = new Water(lowWorld), sky = new Sky(scene, camera);
+  const terrain = new Terrain(lowWorld), sky = new Sky(scene, camera);
   const forest = new Forest(lowWorld), cities = new Cities(lowWorld), airfields = new Airfields(lowWorld);
   const A = W.AIRFIELDS[0], B = W.AIRFIELDS[1];
-  const fx = new FX(scene, camera, W.height);
   const physWorld = {
-    height: W.height, normalAt: W.normalAt, surfaceAt: W.surfaceAt,
-    heightGround: W.heightGround, G: W.G, gravityAt: W.gravityAt,
-    collide: (x, yb, z, r, yt) => airfields.collide(x, yb, z, r, yt) || cities.collide(x, yb, z, r, yt),
+    centre: W.PLANET.centre, R: W.PLANET.R, groundR: W.groundR, groundRs: W.groundRs, groundNormal: W.groundNormal, gravityAt: W.gravityAt, frameDir: W.frameDir, G: W.G,
+    collide: (p, below, r, above) => airfields.collide(p, below, r, above) || cities.collide(p, below, r, above),
   };
+  const fx = new FX(scene, camera, physWorld);
+  const fr = newFrame(), fr2 = newFrame();                       // local frames (east/up/south) scratch
+  const snap = (p) => { const g = W.groundRs(p.x, p.y, p.z); p.sub(CENTRE).normalize().multiplyScalar(g).add(CENTRE); return p; };   // drop a point onto the ground below it
+  const fieldPt = (a, lx, ly, lz) => airfields.fields[a.id].group.localToWorld(new THREE.Vector3(lx, ly, lz));       // point in an airfield's flat frame (x across, z back along the runway)
   const hud = new Hud(); const input = new Input(canvas); const sound = new Sound();
   // aircraft models are built lazily the first time a plane is chosen
   const models = {}; let plane = null;
@@ -100,13 +103,13 @@ async function boot() {
     cam: { pos: new THREE.Vector3(), fwd: new THREE.Vector3(0, 0, -1), up: new THREE.Vector3(0, 1, 0), init: false, fov: 62 },
     heading: 0,
   };
-  const hangarPos = () => new THREE.Vector3(flight.spec.spawnX, A.alt + flight.spec.cgh - 0.07, 395);
+  const hangarPos = () => fieldPt(A, flight.spec.spawnX, flight.spec.cgh - 0.07, 395);
   const cgh = () => flight.spec.cgh - 0.07;
 
   function respawn() {
     flight.reset(hangarPos(), Math.PI / 2);
     S.flapsSet = 0; S.throttle = 0; S.trim = 0; S.mode = 'foot'; S.airTime = 0; S.wasGround = true; S.landedMsg = false; S.crashT = 0; S.dest = B;
-    S.foot.pos.set(-110, A.alt, 395 + 7.8); S.foot.face = Math.PI; S.foot.camYaw = Math.PI * 0.62; S.foot.camPitch = 0.2; S.foot.speed = 0;
+    S.foot.pos.copy(fieldPt(A, -110, 0, 395 + 7.8)); snap(S.foot.pos); S.foot.face = Math.PI; S.foot.camYaw = Math.PI * 0.62; S.foot.camPitch = 0.2; S.foot.speed = 0;
     hud.setMessage(''); hud.showFlight(false); resetWorld(); setMode('foot');
     if (tut.active) tut.restart(); // crashed or reset mid-lesson: start the lesson over
   }
@@ -120,13 +123,13 @@ async function boot() {
     setShadowSize(flying ? 70 : 45);
   }
   function teleport(n) {
-    const fwdB = B.fwd;
-    if (n === 1) { flight.reset(new THREE.Vector3(0, A.alt + cgh(), A.len / 2 - 80), 0); S.dest = B; }
+    const sw = suitWorn();
+    if (n === 1) { flight.reset(fieldPt(A, 0, cgh(), A.len / 2 - 80), 0); S.dest = B; }
     else if (n === 4) { flight.reset(new THREE.Vector3(0, 140000, 0), 0, 0); S.dest = B; }
-    else if (n === 2) { const u = -(B.len / 2 - 60); flight.reset(new THREE.Vector3(B.x + fwdB[0] * u, B.alt + cgh(), B.z + fwdB[1] * u), B.heading); S.dest = A; }
-    else { const u = -3300; flight.reset(new THREE.Vector3(B.x + fwdB[0] * u, B.alt + 300, B.z + fwdB[1] * u), B.heading, 38); S.dest = B; flight.flaps = 0.33; S.flapsSet = 1 / 3; S.throttle = 0.3; }
-    if (suitWorn() && n < 3) flight.ignite(flight.pos.clone(), n === 1 ? 0 : B.heading);
-    flight.throttle = suitWorn() ? flight.throttle : S.throttle; S.crashT = 0; S.airTime = n === 3 ? 10 : 0; S.wasGround = n !== 3; S.landedMsg = false; S.cam.init = false;
+    else if (n === 2) { flight.reset(fieldPt(B, 0, cgh(), B.len / 2 - 60), B.heading); S.dest = A; }
+    else { flight.reset(fieldPt(B, 0, 300, 3300), B.heading, 38); S.dest = B; flight.flaps = 0.33; S.flapsSet = 1 / 3; S.throttle = 0.3; }
+    if (sw && n < 3) flight.ignite(flight.pos.clone(), n === 1 ? 0 : B.heading);
+    flight.throttle = sw ? flight.throttle : S.throttle; S.crashT = 0; S.airTime = n === 3 ? 10 : 0; S.wasGround = n !== 3; S.landedMsg = false; S.cam.init = false;
     hud.setMessage(''); resetWorld(); setMode('flight');
   }
   setPlane(cfg.plane);
@@ -157,12 +160,13 @@ async function boot() {
     forest.max = Math.floor(7000 * cfg.trees); forest.mesh.count = Math.min(forest.mesh.count, forest.max); forest.cx = NaN;
     sound.setVolume(cfg.volume);
   }
-  const nearestField = (p) => W.AIRFIELDS.reduce((b, a) => (Math.hypot(a.x - p.x, a.z - p.z) < Math.hypot(b.x - p.x, b.z - p.z) ? a : b));
+  const fieldDist = (a, p) => airfields.fields[a.id].group.position.distanceTo(p);
+  const nearestField = (p) => W.AIRFIELDS.reduce((b, a) => (fieldDist(a, p) < fieldDist(b, p) ? a : b));
   function getSave() {
     const near = nearestField(S.mode === 'flight' ? flight.pos : S.foot.pos);
-    const label = S.mode === 'foot' ? `On foot at ${near.name}` : flight.onGround ? `Parked at ${near.name}` : `Flying — ${Math.round(flight.pos.y * 3.281)} ft near ${near.name}`;
+    const label = S.mode === 'foot' ? `On foot at ${near.name}` : flight.onGround ? `Parked at ${near.name}` : `Flying — ${Math.round(flight.alt * 3.281)} ft near ${near.name}`;
     const f = flight;
-    return { t: Date.now(), label, mode: S.mode, throttle: S.throttle, flaps: S.flapsSet, dest: S.dest.id, planeId: cfg.plane, hour: atmo.hour, weather: atmo.weather, plane: { pos: f.pos.toArray(), quat: f.quat.toArray(), vel: f.vel.toArray() }, foot: { x: S.foot.pos.x, z: S.foot.pos.z, face: S.foot.face, yaw: S.foot.camYaw } };
+    return { t: Date.now(), label, mode: S.mode, throttle: S.throttle, flaps: S.flapsSet, dest: S.dest.id, planeId: cfg.plane, hour: atmo.hour, weather: atmo.weather, plane: { pos: f.pos.toArray(), quat: f.quat.toArray(), vel: f.vel.toArray() }, foot: { p: S.foot.pos.toArray(), face: S.foot.face, yaw: S.foot.camYaw } };
   }
   function applySave(s) {
     if (!s) return;
@@ -170,7 +174,7 @@ async function boot() {
     if (s.hour !== undefined) { atmo.setHour(s.hour); cfg.hour = s.hour; atmo.setWeather(s.weather || 'clear'); cfg.weather = atmo.weather; }
     const p = s.plane; flight.restore(new THREE.Vector3(...p.pos), new THREE.Quaternion(...p.quat), new THREE.Vector3(...p.vel));
     S.throttle = s.throttle; flight.throttle = s.throttle; S.flapsSet = s.flaps; flight.flaps = s.flaps; S.dest = s.dest === 'A' ? A : B;
-    S.foot.pos.set(s.foot.x, W.height(s.foot.x, s.foot.z), s.foot.z); S.foot.face = s.foot.face; S.foot.camYaw = s.foot.yaw; S.foot.vel.set(0, 0, 0);
+    if (s.foot.p) S.foot.pos.fromArray(s.foot.p); else S.foot.pos.fromArray(W.surfacePoint(s.foot.x, s.foot.z, 0)); snap(S.foot.pos); S.foot.face = s.foot.face; S.foot.camYaw = s.foot.yaw; S.foot.vel.set(0, 0, 0);
     S.airTime = flight.onGround ? 0 : 10; S.wasGround = flight.onGround; S.landedMsg = false; S.crashT = 0; S.cam.init = false;
     hud.setMessage(''); resetWorld(); setMode(s.mode);
   }
@@ -204,9 +208,10 @@ async function boot() {
   setStatus('Painting map…', 0.1);
   await hud.buildMap((p) => setStatus('Painting map…', 0.1 + p * 0.3));
   setStatus('Streaming terrain…', 0.45);
-  terrain.update(S.foot.pos.x, S.foot.pos.z);
-  await new Promise((res) => { const iv = setInterval(() => { terrain.update(S.foot.pos.x, S.foot.pos.z); const n = terrain.levels.filter((l) => l.loaded).length; setStatus('Streaming terrain…', 0.45 + 0.5 * n / terrain.levels.length); if (terrain.ready) { clearInterval(iv); res(); } }, 60); });
-  forest.update(S.foot.pos.x, S.foot.pos.y, S.foot.pos.z, 0);
+  const loadCam = new THREE.Vector3().copy(S.foot.pos).add(new THREE.Vector3(0, 6, 0)); let waited = 0;
+  terrain.update(loadCam, 0);
+  await new Promise((res) => { const iv = setInterval(() => { terrain.update(loadCam, 0); waited += 0.06; setStatus('Streaming terrain…', 0.45 + 0.5 * Math.min(1, waited / 6)); if (terrain.settled || waited > 25) { clearInterval(iv); res(); } }, 60); });
+  forest.update(loadCam, 0);
   menu.ready();
 
   // ------------------------------------------------------------------ main loop
@@ -225,7 +230,7 @@ async function boot() {
     if (tut.active) {
       if (input.hit('KeyY')) tut.next(); if (input.hit('KeyU')) tut.stop();
       const f = flight, hdg = ((f.heading * 57.2958) % 360 + 360) % 360;
-      tut.update(dt, { mode: S.mode, f, S, kt: f.airspeed * KT, agl: f.agl, hdg, nearPlane: _v.copy(S.foot.pos).sub(f.pos).setY(0).length() < 6.2, onRunway: Math.abs(f.pos.x) < 16 && Math.abs(f.pos.z) < A.len / 2, aligned: Math.min(hdg, 360 - hdg) < 20 });
+      tut.update(dt, { mode: S.mode, f, S, kt: f.airspeed * KT, agl: f.agl, hdg, nearPlane: S.foot.pos.distanceTo(f.pos) < 6.4, onRunway: Math.abs(f.pos.y - A.alt) < 30 && Math.abs(f.pos.x) < 16 && Math.abs(f.pos.z) < A.len / 2, aligned: Math.min(hdg, 360 - hdg) < 20 });
     }
     if (input.hit('KeyH')) { document.exitPointerLock(); }
     stats.minutes += dt / 60;
@@ -255,16 +260,16 @@ async function boot() {
     // aircraft visuals (always, so it sits correctly while we walk around)
     plane.update(dt, flight, S.cockpit && S.mode === 'flight', S.mode === 'flight');
     airfields.updaters.forEach((u) => u(S.t));
-    for (const f of Object.values(airfields.fields)) if (f.beam) f.beam.visible = S.dest && S.dest.id === f.a.id && _v.set(f.a.x - camera.position.x, 0, f.a.z - camera.position.z).length() > 600;
+    for (const f of Object.values(airfields.fields)) if (f.beam) f.beam.visible = S.dest && S.dest.id === f.a.id && f.group.position.distanceTo(camera.position) > 600;
   }
 
   // -------------------------------------------------- on foot
   function updateFoot(dt) {
-    const F = S.foot;
+    const F = S.foot; frameAt(F.pos, fr);
     const ix = input.axisA('left', 'right'), iz = input.axisA('back', 'forward');
     const run = input.on('run');
     const sy = Math.sin(F.camYaw), cy = Math.cos(F.camYaw);
-    const dirx = sy * iz + cy * ix, dirz = -cy * iz + sy * ix;
+    const dirx = sy * iz + cy * ix, dirz = -cy * iz + sy * ix;           // local east / south
     const len = Math.hypot(dirx, dirz);
     const target = len > 0.01 ? (run ? 5.4 : 2.1) : 0;
     F.speed += (target - F.speed) * Math.min(1, dt * (target > F.speed ? 6 : 9));
@@ -273,51 +278,54 @@ async function boot() {
       F.vel.x += (tx * F.speed - F.vel.x) * Math.min(1, dt * 12); F.vel.z += (tz * F.speed - F.vel.z) * Math.min(1, dt * 12);
       let da = Math.atan2(tx, tz) - F.face; da = Math.atan2(Math.sin(da), Math.cos(da)); F.face += da * Math.min(1, dt * 10);
     } else { F.vel.x *= Math.max(0, 1 - dt * 10); F.vel.z *= Math.max(0, 1 - dt * 10); }
-    F.pos.x += F.vel.x * dt; F.pos.z += F.vel.z * dt;
+    F.pos.addScaledVector(fr.east, F.vel.x * dt).addScaledVector(fr.south, F.vel.z * dt);
     // collisions: hangar/tower walls, plane fuselage
-    for (let i = 0; i < 2; i++) { const h = airfields.collide(F.pos.x, F.pos.y, F.pos.z, 0.42); if (h) { F.pos.x += h.nx * h.pen; F.pos.z += h.nz * h.pen; } }
+    for (let i = 0; i < 2; i++) { const h = airfields.collide(F.pos, 0, 0.42); if (h) F.pos.x += h.nx * h.pen, F.pos.y += h.ny * h.pen, F.pos.z += h.nz * h.pen; }
     if (!suitWorn()) collidePlane(F);
-    F.pos.y = W.height(F.pos.x, F.pos.z);
+    snap(F.pos); frameAt(F.pos, fr);
     const sp = Math.hypot(F.vel.x, F.vel.z);
-    player.group.position.copy(F.pos); player.group.rotation.y = F.face; player.update(dt, sp);
+    player.group.position.copy(F.pos); basisQuat(F.pos, player.group.quaternion).multiply(_q.setFromAxisAngle(WORLD_UP, F.face)); player.update(dt, sp);
 
     // enter plane
     const suit = suitWorn();
-    const inHangar = F.pos.x > -124 && F.pos.x < -92 && Math.abs(F.pos.z - 395) < 19; // no lift-off under a roof
-    const dPlane = _v.copy(F.pos).sub(flight.pos).setY(0).length();
+    const inHangar = Math.abs(F.pos.y - A.alt) < 40 && F.pos.x > -124 && F.pos.x < -92 && Math.abs(F.pos.z - 395) < 19; // no lift-off under a roof
+    const dPlane = _v.copy(F.pos).sub(flight.pos).addScaledVector(fr.up, -_v.dot(fr.up)).length();
     const canEnter = suit ? !inHangar : dPlane < Math.max(6.2, flight.spec.radius + 2) && !flight.crashed;
     hud.setPrompt(suit ? (inHangar ? 'Walk outside to fire the engines' : 'Press F to fire the engines') : canEnter ? 'Press F to board' : '');
     if (canEnter && input.hitA('interact')) {
-      if (suit) { flight.ignite(new THREE.Vector3(F.pos.x, F.pos.y + flight.spec.cgh, F.pos.z), Math.PI - F.face); S.throttle = flight.throttle; S.suitLand = 0; }
+      if (suit) { flight.ignite(_v.copy(F.pos).addScaledVector(fr.up, flight.spec.cgh), Math.PI - F.face); S.throttle = flight.throttle; S.suitLand = 0; }
       S.mode = 'flight'; setMode('flight'); S.cam.init = false; hud.setPrompt('');
       if (!tut.active) hud.toast(suit ? 'W lean forward to fly · S lean back to hover · Shift power+climb / Ctrl cut power+dive · Space boost · A/D turn · F near the ground to land' : 'Throttle: Shift/Ctrl · Release brakes · Roll down the runway and pull back gently at ~50 kt', 5200);
     }
-    // foot camera
-    const target3 = _v.set(F.pos.x, F.pos.y + 1.45, F.pos.z);
-    const cp = S.foot.camPitch, fx = Math.sin(F.camYaw) * Math.cos(cp), fy = -Math.sin(cp), fz = -Math.cos(F.camYaw) * Math.cos(cp);
-    let dist = F.dist; const desired = _v2.set(target3.x - fx * dist, target3.y - fy * dist, target3.z - fz * dist);
-    for (let s = 1; s <= 12; s++) { // shorten arm if it goes through walls / ground
-      const k = s / 12, px = target3.x + (desired.x - target3.x) * k, py = target3.y + (desired.y - target3.y) * k, pz = target3.z + (desired.z - target3.z) * k;
-      const hit = airfields.collide(px, py - 0.2, pz, 0.3) || py < W.height(px, pz) + 0.25;
+    // foot camera: an arm behind the head, shortened if it goes through walls / the ground
+    const cp = S.foot.camPitch, a = Math.sin(F.camYaw) * Math.cos(cp), b = -Math.sin(cp), c = -Math.cos(F.camYaw) * Math.cos(cp);
+    const look = _cL.set(0, 0, 0).addScaledVector(fr.east, a).addScaledVector(fr.up, b).addScaledVector(fr.south, c);
+    const head = _cE.copy(F.pos).addScaledVector(fr.up, 1.45);
+    let dist = F.dist; const desired = _v2.copy(head).addScaledVector(look, -dist);
+    for (let s = 1; s <= 12; s++) {
+      const k = s / 12, px = _cD.copy(head).lerp(desired, k);
+      const hit = airfields.collide(px, 0.2, 0.3) || px.distanceTo(CENTRE) < W.groundRs(px.x, px.y, px.z) + 0.25;
       if (hit) { dist = Math.max(0.6, F.dist * (k - 1 / 12)); break; }
     }
-    const camX = target3.x - fx * dist, camY = Math.max(target3.y - fy * dist, W.height(target3.x - fx * dist, target3.z - fz * dist) + 0.3), camZ = target3.z - fz * dist;
-    if (!S.cam.init) { S.cam.pos.set(camX, camY, camZ); S.cam.init = true; }
-    const k = 1 - Math.exp(-dt * 14);
-    S.cam.pos.x += (camX - S.cam.pos.x) * k; S.cam.pos.y += (camY - S.cam.pos.y) * k; S.cam.pos.z += (camZ - S.cam.pos.z) * k;
-    camera.position.copy(S.cam.pos); camera.up.set(0, 1, 0); camera.lookAt(target3.x + fx * 0.0, target3.y - 0.05, target3.z);
+    const camP = _cD.copy(head).addScaledVector(look, -dist), gr = W.groundRs(camP.x, camP.y, camP.z) + 0.3;
+    if (camP.distanceTo(CENTRE) < gr) camP.sub(CENTRE).normalize().multiplyScalar(gr).add(CENTRE);
+    if (!S.cam.init) { S.cam.pos.copy(camP); S.cam.init = true; }
+    const kk = 1 - Math.exp(-dt * 14);
+    S.cam.pos.lerp(camP, kk);
+    camera.position.copy(S.cam.pos); camera.up.copy(fr.up); camera.lookAt(head.addScaledVector(fr.up, -0.05));
     camera.fov += (62 - camera.fov) * Math.min(1, dt * 4); camera.updateProjectionMatrix();
     S.heading = F.camYaw;
-    S.cam.fwd.set(fx, fy, fz);
+    S.cam.fwd.copy(look);
   }
 
   function collidePlane(F) {
-    _q.copy(flight.quat).invert();
-    _v.set(F.pos.x - flight.pos.x, 0, F.pos.z - flight.pos.z).applyQuaternion(_q);
+    frameAt(flight.pos, fr2);
+    _v.copy(F.pos).sub(flight.pos); _v.addScaledVector(fr2.up, -_v.dot(fr2.up)); const dy = F.pos.distanceTo(flight.pos);
+    _q.copy(flight.quat).invert(); _v.applyQuaternion(_q);
     const bd = flight.spec.body, zc = clamp(_v.z, bd[0], bd[1]), dx = _v.x, dz = _v.z - zc, d = Math.hypot(dx, dz), R = bd[2] + 0.4;
-    if (d < R && Math.abs(F.pos.y - flight.pos.y) < 3) {
+    if (d < R && dy < 6) {
       const nx = d > 1e-4 ? dx / d : 1, nz = d > 1e-4 ? dz / d : 0;
-      _v2.set(nx * (R - d), 0, nz * (R - d)).applyQuaternion(flight.quat); F.pos.x += _v2.x; F.pos.z += _v2.z;
+      _v2.set(nx * (R - d), 0, nz * (R - d)).applyQuaternion(flight.quat); _v2.addScaledVector(fr2.up, -_v2.dot(fr2.up)); F.pos.add(_v2);
     }
   }
 
@@ -358,7 +366,7 @@ async function boot() {
     }
     if (flight.onGround && flight.groundSpeed < 2.5 && !flight.crashed && S.airTime === 0) {
       S.stillT += dt;
-      const near = W.AIRFIELDS.find((a) => Math.hypot(a.x - flight.pos.x, a.z - flight.pos.z) < 700);
+      const near = W.AIRFIELDS.find((a) => fieldDist(a, flight.pos) < 700);
       if (near && S.stillT > 1.2 && !S.landedMsg && S.wasAirborne) {
         S.landedMsg = true; S.wasAirborne = false; stats.landings++; store.data.saves.auto = getSave(); persist(); hud.setMessage('LANDED', ''); setTimeout(() => hud.setMessage(''), 3200);
         hud.toast(`Welcome to ${near.name} — press F to get out`, 5000); S.dest = near.id === 'A' ? B : A;
@@ -369,10 +377,10 @@ async function boot() {
     const canExit = !suit && flight.onGround && flight.groundSpeed < 2.5 && !flight.crashed;
     hud.setPrompt(canExit ? 'Press F to get out' : '');
     if (canExit && input.hitA('interact')) {
-      _v.set(flight.spec.exit[0], 0, flight.spec.exit[1]).applyQuaternion(flight.quat); S.foot.pos.set(flight.pos.x + _v.x, 0, flight.pos.z + _v.z); S.foot.pos.y = W.height(S.foot.pos.x, S.foot.pos.z);
+      _v.set(flight.spec.exit[0], 0, flight.spec.exit[1]).applyQuaternion(flight.quat); S.foot.pos.copy(flight.pos).add(_v); snap(S.foot.pos);
       S.foot.face = flight.heading - Math.PI / 2; S.foot.camYaw = flight.heading + Math.PI / 2 + 0.4; S.foot.camPitch = 0.2; S.foot.vel.set(0, 0, 0); S.foot.speed = 0;
       S.cam.init = false; setMode('foot'); hud.setPrompt(''); hud.setMessage('');
-      $('nav').innerHTML = `<b>${(W.AIRFIELDS.find((a) => Math.hypot(a.x - flight.pos.x, a.z - flight.pos.z) < 800) || { name: 'On foot' }).name}</b><span>Press <kbd>F</kbd> near the plane to board again</span>`;
+      $('nav').innerHTML = `<b>${(W.AIRFIELDS.find((a) => fieldDist(a, flight.pos) < 800) || { name: 'On foot' }).name}</b><span>Press <kbd>F</kbd> near the plane to board again</span>`;
       return;
     }
     updateFlightCamera(dt);
@@ -381,7 +389,7 @@ async function boot() {
 
   /** Suit pilot touches down upright: switch back to walking right where he stands. */
   function landOnFoot() {
-    const F = S.foot; F.pos.set(flight.pos.x, 0, flight.pos.z); F.pos.y = W.height(F.pos.x, F.pos.z);
+    const F = S.foot; F.pos.copy(flight.pos); snap(F.pos);
     F.face = Math.PI - flight.heading; F.camYaw = flight.heading; F.camPitch = 0.2; F.vel.set(0, 0, 0); F.speed = 0;
     S.cam.init = false; stats.landings++; setMode('foot'); hud.setPrompt(''); hud.setMessage('');
   }
@@ -401,6 +409,7 @@ async function boot() {
     const pf = f.forward(_v);
     const pu = f.camUp(_v2);
     if (!C.init) { C.fwd.copy(pf); C.up.copy(pu); C.pos.copy(f.pos); C.init = true; }
+    const WUP = f.up;
     if (S.cockpit) {
       const eye = _cE.copy(plane.eye).applyQuaternion(f.quat).add(f.pos);
       camera.position.copy(eye);
@@ -412,7 +421,7 @@ async function boot() {
     } else {
       const lagF = 1 - Math.exp(-dt * 14), lagU = 1 - Math.exp(-dt * 6);
       C.fwd.lerp(pf, lagF).normalize();
-      _v2.copy(pu).lerp(WORLD_UP, 0.6).normalize();
+      _v2.copy(pu).lerp(WUP, 0.6).normalize();
       C.up.lerp(_v2, lagU).normalize();
       const right = _cR.crossVectors(C.fwd, C.up).normalize(), up = _cU.crossVectors(right, C.fwd).normalize();
       // free-look orbit
@@ -421,7 +430,7 @@ async function boot() {
       const dist = flight.spec.camDist + speed * 0.025 + pull, h = flight.spec.camH + pull * 0.3;
       const back = _cB.copy(C.fwd).multiplyScalar(-Math.cos(yaw) * Math.cos(pit)).addScaledVector(right, -Math.sin(yaw) * Math.cos(pit)).addScaledVector(up, Math.sin(pit) * 0.9);
       const desired = _cD.copy(f.pos).addScaledVector(back, dist).addScaledVector(up, h * Math.cos(pit));
-      const gh = W.height(desired.x, desired.z) + 1.8; if (desired.y < gh) desired.y = gh;
+      const gh = W.groundRs(desired.x, desired.y, desired.z) + 1.8; if (desired.distanceTo(CENTRE) < gh) desired.sub(CENTRE).normalize().multiplyScalar(gh).add(CENTRE);
       C.pos.copy(desired); // rigid follow: only the camera's orientation lags, never its distance to the plane
       camera.position.copy(C.pos); camera.up.copy(up);
       const look = _cL.copy(f.pos).addScaledVector(up, flight.spec.camH * 0.12); // aim at the aircraft itself: it stays centred
@@ -440,19 +449,20 @@ async function boot() {
   // -------------------------------------------------- render
   function render(dt) {
     const flying = S.mode === 'flight';
-    if (!S.started) { const t = performance.now() * 0.00018; camera.position.set(-104 + Math.cos(t) * 17, A.alt + 4.5, 395 + Math.sin(t) * 17); camera.up.set(0, 1, 0); camera.lookAt(-108, A.alt + 1.6, 395); camera.fov = 52; camera.updateProjectionMatrix(); }
+    if (!S.started) { const t = performance.now() * 0.00018; camera.position.copy(fieldPt(A, -104 + Math.cos(t) * 17, 4.5, 395 + Math.sin(t) * 17)); camera.up.set(0, 1, 0); camera.lookAt(fieldPt(A, -108, 1.6, 395)); camera.fov = 52; camera.updateProjectionMatrix(); }
     const focus = flying ? flight.pos : S.foot.pos;
     const cp = camera.position;
     if (S.debugCam) { camera.position.set(...S.debugCam.pos); camera.up.set(0, 1, 0); camera.lookAt(...S.debugCam.at); if (S.debugCam.fov) { camera.fov = S.debugCam.fov; camera.updateProjectionMatrix(); } }
     // altitude: the sky fades to space, the ground layer is swapped for the planet
-    const alt = Math.max(0, cp.y), spaceK = W.smooth(15000, 60000, alt), near = alt < 55000;
+    frameAt(cp, fr);
+    const alt = Math.max(0, fr.rad - W.PLANET.R), spaceK = W.smooth(15000, 60000, alt), near = alt < 55000;
     lowWorld.visible = near; sky.dome.material.opacity = 1 - spaceK; atmo.spaceK = spaceK;
     sky.stars.visible = alt < 20000; sky.clouds.mesh.visible = alt < 40000;
     // streaming
-    if (near) terrain.update(cp.x, cp.z);
+    if (near) terrain.update(cp, S.t);
     const agl = flying ? flight.agl : 0;
-    if (near) { forest.update(cp.x, cp.y, cp.z, Math.max(0, cp.y - W.height(cp.x, cp.z))); water.update(cp.x, cp.z, S.t); }
-    sky.update(cp, S.t, camera);
+    if (near) forest.update(cp, Math.max(0, fr.rad - W.groundRs(cp.x, cp.y, cp.z)));
+    sky.update(cp, S.t, camera, fr.up);
     atmo.update(S.paused ? 0 : dt, cp, flying ? flight.vel : ZERO);
     flight.wind.copy(atmo.wind); flight.turb = atmo.turb;
     scene.fog.density *= 1 + 5 * W.smooth(20000, 50000, alt);   // haze swallows the far edge of the ground before it is hidden
@@ -466,7 +476,8 @@ async function boot() {
     sun.target.position.copy(focus); sun.position.copy(focus).addScaledVector(atmo.sun.userData.dir || SUN_DIR, 400);
     sun.target.updateMatrixWorld();
     // HUD + audio
-    hud.update(dt, { mode: S.mode, flight, pos: flying ? flight.pos : S.foot.pos, agl, heading: S.heading, dt, dest: S.dest, flapsSet: S.flapsSet, assist: S.assist, trim: S.trim, stick: ctl });
+    const cc = W.chartOf((focus.x - CENTRE.x) / (fr2.rad = focus.distanceTo(CENTRE)), (focus.y - CENTRE.y) / fr2.rad, (focus.z - CENTRE.z) / fr2.rad);
+    hud.update(dt, { mode: S.mode, flight, pos: cc, agl, heading: S.heading, dt, dest: S.dest, flapsSet: S.flapsSet, assist: S.assist, trim: S.trim, stick: ctl });
     sound.update({ kind: flight.spec.engine, rain: atmo.cur.rain, inPlane: flying, rpm: flight.rpm, throttle: flight.throttle, airspeed: flight.airspeed, onGround: flight.onGround, groundSpeed: flight.groundSpeed, stallWarn: flight.stallWarn, crashed: !!flight.crashed, dist: S.foot.pos.distanceTo(flight.pos) });
     space.render(renderer, scene, camera, atmo.bg);
     // fps probe for the console

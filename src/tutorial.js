@@ -30,7 +30,7 @@ export class Tutorial {
     if (!this.active) return;
     this.t += dt; this.acc += dt;
     if (STEPS[this.i].ok(c)) { this.next(); return; }
-    if (this.acc > 0.25) { this.acc = 0; const live = this.el.querySelector('.live'); if (live) live.textContent = `${Math.round(c.kt)} kt · ${Math.round(c.f.pos.y * 3.281)} ft · HDG ${String(Math.round(c.hdg)).padStart(3, '0')}° · THR ${Math.round(c.f.throttle * 100)}%`; if (this.t > 22 && STEPS[this.i].tip) this.el.querySelector('.tip').style.display = 'block'; }
+    if (this.acc > 0.25) { this.acc = 0; const live = this.el.querySelector('.live'); if (live) live.textContent = `${Math.round(c.kt)} kt · ${Math.round(c.f.alt * 3.281)} ft · HDG ${String(Math.round(c.hdg)).padStart(3, '0')}° · THR ${Math.round(c.f.throttle * 100)}%`; if (this.t > 22 && STEPS[this.i].tip) this.el.querySelector('.tip').style.display = 'block'; }
   }
   render() {
     const s = STEPS[this.i], n = STEPS.length - 1;

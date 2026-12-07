@@ -1,16 +1,12 @@
 // Bakes the planet's surface and cloud textures (equirectangular, row 0 = south). Pure maths, runs in a worker.
 // Near the origin it uses the real game terrain; farther out it blends into planet-scale continents so the globe has real oceans.
-import { PLANET, heightRaw, fbm, smooth, clamp, vnoise } from './world.js';
+import { PLANET, fbm, smooth, clamp, vnoise, surfaceH, dirOfChart } from './world.js';
 
 const lin = (c) => c;                       // colours below are already display (sRGB) bytes
 const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 
-export function planetHeight(x, z) {
-  const near = smooth(40000, 140000, Math.hypot(x, z));                              // 0 = the real game world, 1 = pure planet-scale terrain
-  const local = heightRaw(x, z, 3000);
-  const far = heightRaw(x, z, 3000, true) - 330 + 1500 * fbm(x + 9000, z - 4000, 170000, 4000, 5);
-  return local + (far - local) * near;
-}
+const _d = [0, 0, 0];
+export function planetHeight(x, z) { dirOfChart(x, z, _d); return surfaceH(_d[0], _d[1], _d[2], 3000); }
 
 export function bakePlanet(w, h) {
   const R = PLANET.R, H = new Float32Array(w * h), col = new Uint8ClampedArray(w * h * 4), cloud = new Uint8ClampedArray(w * h * 4);

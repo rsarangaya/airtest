@@ -1,7 +1,7 @@
 // Light-aircraft flight model (Cessna-172-ish): 6-DOF rigid body, linear aero coefficients with a
 // stall model, propeller thrust curve, spring/damper landing gear and ground friction.
 // Body axes: +X right, +Y up, forward = -Z.  Units are SI.
-import { Vector3, Quaternion } from 'three';
+import { Vector3, Quaternion, Matrix4 } from 'three';
 
 const G = 9.81, GDEF = { g: G, x: 0, y: -1, z: 0 };
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
@@ -68,6 +68,7 @@ export const SPECS = {
   },
 };
 
+const _up = new Vector3(), _ea = new Vector3(), _no = new Vector3(), _pw = new Vector3(), _bm = new Matrix4();
 const _gT = new Vector3(), _vp = new Vector3(), _Fw = new Vector3(), _tq = new Vector3(), _aero = new Vector3(), _nn = [0, 1, 0];
 const _g = new Vector3(), _v = new Vector3(), _w = new Vector3(), _f = new Vector3(), _l = new Vector3(), _n = new Vector3();
 const _r = new Vector3(), _F = new Vector3(), _t = new Vector3(), _q = new Quaternion(), _qi = new Quaternion();
@@ -78,14 +79,16 @@ export class Flight {
     this.world = world;
     this.pos = new Vector3(); this.vel = new Vector3(); this.quat = new Quaternion();
     this.omega = new Vector3(); // body-frame angular rate (rad/s)
+    this.up = new Vector3(0, 1, 0); this.east = new Vector3(1, 0, 0); this.north = new Vector3(0, 0, -1); this.rad = 0; this.alt = 0;
     this.spec = SPECS.cessna; this.wind = new Vector3(); this.turb = 0; this._gt = Math.random() * 100; this.gust = new Vector3();
     this.reset(new Vector3(0, 100, 0), 0);
   }
 
   reset(pos, yaw, speed = 0) {
-    this.pos.copy(pos);
-    this.quat.setFromAxisAngle(new Vector3(0, 1, 0), -yaw);
-    this.vel.set(0, 0, -speed).applyQuaternion(this.quat);
+    this.pos.copy(pos); this._frame();
+    const fwd = _g.copy(this.east).multiplyScalar(Math.sin(yaw)).addScaledVector(this.north, Math.cos(yaw));   // yaw = compass heading
+    _bm.makeBasis(_r.crossVectors(fwd, this.up), this.up, _v.copy(fwd).negate()); this.quat.setFromRotationMatrix(_bm);
+    this.vel.copy(fwd).multiplyScalar(speed);
     this.omega.set(0, 0, 0);
     this.elev = 0; this.ail = 0; this.rud = 0; this.flaps = 0; this.flapsTarget = 0; this.throttle = 0;
     this.compress = [0, 0, 0, 0]; this.wheelSpin = [0, 0, 0, 0]; this.steerAngle = 0;
@@ -96,16 +99,24 @@ export class Flight {
     this._derive(); this.onGround = this.agl < this.spec.cgh + 0.25 && speed < 3;
   }
 
+  /** Local frame at the aircraft: up (radial), east, north, radius and altitude above sea level. */
+  _frame() {
+    const c = this.world.centre; this.rad = _up.set(this.pos.x - c[0], this.pos.y - c[1], this.pos.z - c[2]).length();
+    this.up.copy(_up).multiplyScalar(1 / this.rad); const F = this.world.frameDir(this.up.x, this.up.y, this.up.z);
+    this.east.set(F.ex, F.ey, F.ez); this.north.set(F.nx, F.ny, F.nz); this.alt = this.rad - this.world.R;
+  }
   _derive() {
+    this._frame();
     _f.set(0, 0, -1).applyQuaternion(this.quat);
     _r.set(1, 0, 0).applyQuaternion(this.quat);
     _n.set(0, 1, 0).applyQuaternion(this.quat);
-    this.pitch = Math.asin(clamp(_f.y, -1, 1));
-    this.bank = Math.atan2(-_r.y, _n.y);
-    this.heading = Math.atan2(_f.x, -_f.z);
-    this.vs = this.vel.y;
-    this.groundSpeed = Math.hypot(this.vel.x, this.vel.z);
-    this.agl = this.pos.y - this.world.height(this.pos.x, this.pos.z);
+    const up = this.up;
+    this.pitch = Math.asin(clamp(_f.dot(up), -1, 1));
+    this.bank = Math.atan2(-_r.dot(up), _n.dot(up));
+    this.heading = Math.atan2(_f.dot(this.east), _f.dot(this.north));
+    this.vs = this.vel.dot(up);
+    this.groundSpeed = Math.sqrt(Math.max(0, this.vel.lengthSq() - this.vs * this.vs));
+    this.agl = this.rad - this.world.groundRs(this.pos.x, this.pos.y, this.pos.z);
   }
 
   setSpec(id) { this.spec = SPECS[id] || SPECS.cessna; }
@@ -125,7 +136,7 @@ export class Flight {
   }
 
   _sub(dt, input) {
-    const P = this.spec, q = this.quat;
+    const P = this.spec, q = this.quat; this._frame(); const alt = this.alt, up = this.up;
     const gv = this.world.gravityAt ? this.world.gravityAt(this.pos.x, this.pos.y, this.pos.z) : GDEF, gm = gv.g;
     _qi.copy(q).invert();
     // ---- body-frame air data (relative to the moving air: wind + turbulence)
@@ -139,7 +150,7 @@ export class Flight {
     const alpha = V > 2 ? Math.atan2(-vb.y, -vb.z) : 0;
     const beta = V > 2 ? Math.asin(clamp(vb.x / V, -1, 1)) : 0;
     this.alpha = alpha; this.beta = beta;
-    const rho = 1.225 * Math.exp(-Math.max(this.pos.y, 0) / 9000);
+    const rho = 1.225 * Math.exp(-Math.max(alt, 0) / 9000);
     const qd = 0.5 * rho * V * V;
 
     // ---- pilot input + assist
@@ -184,7 +195,7 @@ export class Flight {
       const plate = Math.sin(2 * absA) * 1.0;
       CLw = Math.sign(ap) * (post + (plate - post) * smooth(0.35, 0.9, ex));
     }
-    const ghc = this.world.height(this.pos.x, this.pos.z), hw = Math.max(this.pos.y - ghc - P.cgh * 0.8, 0), gev = Math.exp(-hw / (0.3 * P.b)); // ground effect factor 1 -> 0 as the wing climbs away
+    const ghc = this.world.groundRs(this.pos.x, this.pos.y, this.pos.z), hw = Math.max(this.rad - ghc - P.cgh * 0.8, 0), gev = Math.exp(-hw / (0.3 * P.b)); // ground effect factor 1 -> 0 as the wing climbs away
     const CL = (CLw + 0.55 * this.flaps) * (1 + 0.14 * gev);
     const stallBlend = smooth(as - 0.06, as + 0.1, absA);
     this.stalled = stallBlend > 0.4 && V > 5;
@@ -231,18 +242,17 @@ export class Flight {
     const steerIn = input.steer;
     const wb = Math.abs(P.wheels[1].p.z - P.wheels[0].p.z), gs = this.groundSpeed, steerAngle = steerIn * Math.min(0.52, Math.atan(0.3 * G * wb / Math.max(gs * gs, 4)));   // at most ~0.3 g of lateral acceleration
     this.steerAngle = steerAngle;
-    const gT = _gT.set(0, 0, 0), low = this.pos.y - ghc < 45; // nothing to touch when high up
+    const gT = _gT.set(0, 0, 0), low = this.rad - ghc < 45; // nothing to touch when high up
     for (let i = 0; i < P.wheels.length; i++) {
       const wh = P.wheels[i];
       if (!low) { this.compress[i] = 0; continue; }
       _r.copy(wh.p).applyQuaternion(q);            // CG -> wheel (world orientation)
       const px = this.pos.x + _r.x, py = this.pos.y + _r.y, pz = this.pos.z + _r.z;
-      const gh = this.world.heightGround ? this.world.heightGround(px, pz) : this.world.height(px, pz);
-      const gk = this.world.heightGround ? this.world.G.kind : this.world.surfaceAt(px, pz) === 1 ? 1 : 0;
-      const d = gh - py;
+      const cn = this.world.centre, rw = _pw.set(px - cn[0], py - cn[1], pz - cn[2]).length();
+      const gh = this.world.groundR(px, py, pz), gk = this.world.G.kind, d = gh - rw;
       if (d <= 0) { this.compress[i] += (0 - this.compress[i]) * Math.min(1, dt * 20); continue; }
       contacts++;
-      const n = this.world.normalAt(px, pz, _nn);
+      const n = this.world.groundNormal(px, py, pz, _nn);
       _n.set(n[0], n[1], n[2]);
       // velocity of contact point
       const wWorld = _w.copy(w).applyQuaternion(q);
@@ -275,34 +285,34 @@ export class Flight {
       gT.add(_tq.crossVectors(_r, F));
     }
     this.onGround = contacts > 0;
-    if (contacts > 0 && !this._wasGround) this.touchdown = Math.max(0, -this.vel.y);
+    if (contacts > 0 && !this._wasGround) this.touchdown = Math.max(0, -this.vel.dot(up));
     this._wasGround = contacts > 0;
     torque.add(gT.applyQuaternion(_qi));
     if (worstStroke > P.maxStroke + 0.18) {
       const level = Math.abs(this.bank) < 0.5 && Math.abs(this.pitch) < 0.4;
-      this._crash(level && this.vel.y > -9 ? 'Hard landing - gear collapsed' : 'Crashed into the ground'); return;
+      this._crash(level && this.vel.dot(up) > -9 ? 'Hard landing - gear collapsed' : 'Crashed into the ground'); return;
     }
 
     // ---- hard points / water / obstacles
     if (low) for (const hp of P.hard) {
       _r.copy(hp).applyQuaternion(q);
-      const px = this.pos.x + _r.x, py = this.pos.y + _r.y, pz = this.pos.z + _r.z;
-      const gh = this.world.height(px, pz);
-      if (py < gh - 0.05) { this._crash(gh < 0.5 ? 'Crashed into the sea' : 'Crashed'); return; }
-      if (py < 0) { this._crash('Crashed into the sea'); return; }
+      const px = this.pos.x + _r.x, py = this.pos.y + _r.y, pz = this.pos.z + _r.z, cn = this.world.centre;
+      const rw = _pw.set(px - cn[0], py - cn[1], pz - cn[2]).length(), gh = this.world.groundRs(px, py, pz);
+      if (rw < gh - 0.05) { this._crash(gh < this.world.R + 0.5 ? 'Crashed into the sea' : 'Crashed'); return; }
     }
     if (low) for (const wh of P.wheels) {
-      _r.copy(wh.p).applyQuaternion(q);
-      if (this.pos.y + _r.y < -0.2 && this.world.height(this.pos.x + _r.x, this.pos.z + _r.z) < 0) { this._crash('Ditched in the sea'); return; }
+      _r.copy(wh.p).applyQuaternion(q); const cn = this.world.centre;
+      const rw = _pw.set(this.pos.x + _r.x - cn[0], this.pos.y + _r.y - cn[1], this.pos.z + _r.z - cn[2]).length();
+      if (rw < this.world.R - 0.2 && this.world.groundRs(this.pos.x + _r.x, this.pos.y + _r.y, this.pos.z + _r.z) < this.world.R) { this._crash('Ditched in the sea'); return; }
     }
-    const hit = this.world.collide ? this.world.collide(this.pos.x, this.pos.y - P.cgh, this.pos.z, P.radius, this.pos.y + 2.5) : null;
+    const hit = this.world.collide ? this.world.collide(this.pos, P.cgh, P.radius, 2.5) : null;
     if (hit) {
-      const vin = -(this.vel.x * hit.nx + this.vel.z * hit.nz);
       if (hit.solid) { this._crash('Collided with a building'); return; }
-      this.pos.x += hit.nx * hit.pen; this.pos.z += hit.nz * hit.pen;
+      this.pos.x += hit.nx * hit.pen; this.pos.y += hit.ny * hit.pen; this.pos.z += hit.nz * hit.pen;
+      const vin = -(this.vel.x * hit.nx + this.vel.y * hit.ny + this.vel.z * hit.nz);
       if (vin > 0) {
         if (vin > 7) { this._crash('Collided with a building'); return; }
-        this.vel.x += hit.nx * vin; this.vel.z += hit.nz * vin;
+        this.vel.x += hit.nx * vin; this.vel.y += hit.ny * vin; this.vel.z += hit.nz * vin;
       }
     }
 
@@ -342,20 +352,20 @@ export class SuitFlight extends Flight {
   /** Lift off from standing: upright, engines lit, chest facing the given compass heading. */
   ignite(pos, yaw) {
     this.reset(pos, yaw); this.quat.multiply(_q.set(Math.SQRT1_2, 0, 0, Math.SQRT1_2));
-    this.vel.set(0, 2.5, 0); this.throttle = this.manual = 0.45; this.onGround = false; this._wasGround = false; this._derive();
+    this.vel.copy(this.up).multiplyScalar(2.5); this.throttle = this.manual = 0.45; this.onGround = false; this._wasGround = false; this._derive();
   }
   /** Direction the pilot is facing (horizontal): the head when prone, the chest when upright. */
   facing(out) {
-    const h = _fa.set(0, 0, -1).applyQuaternion(this.quat), c = _fb.set(0, -1, 0).applyQuaternion(this.quat), w = smooth(0.55, 0.9, h.y);
-    out.set(h.x * (1 - w) + c.x * w, 0, h.z * (1 - w) + c.z * w);
-    const l = out.length(); if (l < 1e-4) out.set(c.x, 0, c.z).normalize(); else out.multiplyScalar(1 / l); return out;
+    const up = this.up, h = _fa.set(0, 0, -1).applyQuaternion(this.quat), c = _fb.set(0, -1, 0).applyQuaternion(this.quat), w = smooth(0.55, 0.9, h.dot(up));
+    out.copy(h).multiplyScalar(1 - w).addScaledVector(c, w); out.addScaledVector(up, -out.dot(up));
+    const l = out.length(); if (l < 1e-4) { out.copy(c).addScaledVector(up, -c.dot(up)).normalize(); } else out.multiplyScalar(1 / l); return out;
   }
-  forward(out = new Vector3()) { const h = _fa.set(0, 0, -1).applyQuaternion(this.quat), w = smooth(0.55, 0.9, h.y); this.facing(out); out.y = (1 - w) * h.y - 0.05 * w; return out.normalize(); }
-  camUp(out = new Vector3()) { return out.set(0, 1, 0); }
-  _derive() { super._derive(); this.facing(_fc); this.heading = Math.atan2(_fc.x, -_fc.z); }
+  forward(out = new Vector3()) { const up = this.up, h = _fa.set(0, 0, -1).applyQuaternion(this.quat), w = smooth(0.55, 0.9, h.dot(up)); this.facing(out); out.addScaledVector(up, (1 - w) * h.dot(up) - 0.05 * w); return out.normalize(); }
+  camUp(out = new Vector3()) { return out.copy(this.up); }
+  _derive() { super._derive(); this.facing(_fc); this.heading = Math.atan2(_fc.dot(this.east), _fc.dot(this.north)); }
 
   _sub(dt, input) {
-    const P = this.spec, q = this.quat, w = this.omega;
+    const P = this.spec, q = this.quat, w = this.omega; this._frame(); const alt = this.alt, up = this.up;
     const gv = this.world.gravityAt ? this.world.gravityAt(this.pos.x, this.pos.y, this.pos.z) : GDEF, gm = gv.g;
     _qi.copy(q).invert();
     this._gt += dt; const gt = this._gt, tb = this.turb * 5;
@@ -364,11 +374,11 @@ export class SuitFlight extends Flight {
     this.airspeed = V;
     const alpha = V > 2 ? Math.atan2(-vb.y, -vb.z) : 0, beta = V > 2 ? Math.asin(clamp(vb.x / V, -1, 1)) : 0;
     this.alpha = alpha; this.beta = beta;
-    const rho = 1.225 * Math.exp(-Math.max(this.pos.y, 0) / 9000), qd = 0.5 * rho * V * V;
+    const rho = 1.225 * Math.exp(-Math.max(alt, 0) / 9000), qd = 0.5 * rho * V * V;
 
     // attitude: rate command, holds when released
     const k = Math.min(1, dt * 10);
-    _f.set(0, 0, -1).applyQuaternion(q); const hy = _f.y; this.hy = hy;
+    _f.set(0, 0, -1).applyQuaternion(q); const hy = _f.dot(up); this.hy = hy;
     const climb = input.climb || 0, wp = 1 - smooth(0.3, 0.55, hy); // wp: 0 upright .. 1 prone
     const bnk = this.bank;
     const dive = (climb < 0 && this.pitch < -0.6) || (climb > 0 && this.pitch > 0.6) ? 0 : climb * 0.6 * wp; // Ctrl/Shift nudge the nose down/up, up to about 35 degrees
@@ -378,7 +388,7 @@ export class SuitFlight extends Flight {
     const Tmax = P.thrustStatic * Math.pow(rho / 1.225, 0.8);
     if (hy > 0.55) {
       const vsT = climb > 0 ? 8 : climb < 0 ? -Math.min(6, 0.8 + Math.max(this.agl, 0) * 0.5) : 0; // descending flares into a soft touchdown
-      const need = P.mass * (gm + clamp((vsT - this.vel.y) * 3, -9, 12)) / Math.max(hy, 0.5);
+      const need = P.mass * (gm + clamp((vsT - this.vs) * 3, -9, 12)) / Math.max(hy, 0.5);
       this.throttle += (clamp(need / Tmax, 0, 1) - this.throttle) * Math.min(1, dt * 6); this.manual = this.throttle;
     } else if (hy < 0.35) { // prone: Shift/Ctrl set the engine power (down to idle = glide), Space = boost
       this.manual = clamp(this.manual + climb * 0.6 * dt, 0, 1); this.throttle += ((input.brake ? 1 : this.manual) - this.throttle) * Math.min(1, dt * 4);
@@ -399,37 +409,41 @@ export class SuitFlight extends Flight {
       _F.addScaledVector(liftDir, qd * P.S * CL).addScaledVector(vhat, -qd * P.S * CD).addScaledVector(right, -P.CYb * beta * qd * P.S);
     }
     _F.addScaledVector(_f, T); _F.x += gv.x * P.mass * gm; _F.y += gv.y * P.mass * gm; _F.z += gv.z * P.mass * gm;
-    if (climb) _F.y += P.mass * clamp((climb * 12 - this.vel.y) * 2, -14, 14) * wp; // vectored turbines: up/down in any attitude
-    if (hy > 0.55 && V < 20) { const d = Math.exp(-dt * 0.3); this.vel.x *= d; this.vel.z *= d; } // hovering bleeds off drift
+    if (climb) _F.addScaledVector(up, P.mass * clamp((climb * 12 - this.vs) * 2, -14, 14) * wp); // vectored turbines: up/down in any attitude
+    if (hy > 0.55 && V < 20) { const d = Math.exp(-dt * 0.3), vv = this.vel.dot(up); this.vel.addScaledVector(up, -vv).multiplyScalar(d).addScaledVector(up, vv); } // hovering bleeds off sideways drift
 
     // feet on the ground
     let contacts = 0, worst = 0; const low = this.agl < 45;
     if (low) for (let i = 0; i < P.wheels.length; i++) {
       const wh = P.wheels[i]; _r.copy(wh.p).applyQuaternion(q);
-      const d = this.world.height(this.pos.x + _r.x, this.pos.z + _r.z) - (this.pos.y + _r.y);
+      const px = this.pos.x + _r.x, py = this.pos.y + _r.y, pz = this.pos.z + _r.z, cn = this.world.centre;
+      const d = this.world.groundR(px, py, pz) - _pw.set(px - cn[0], py - cn[1], pz - cn[2]).length();
       if (d <= 0) { this.compress[i] = 0; continue; }
       contacts++; worst = Math.max(worst, d);
-      const vp = _vp.crossVectors(_w.copy(w).applyQuaternion(q), _r).add(this.vel);
-      let N = wh.k * Math.min(d, P.maxStroke * 1.5) - wh.c * vp.y; if (d > P.maxStroke) N += 300000 * (d - P.maxStroke); N = Math.max(N, 0);
+      const nn = this.world.groundNormal(px, py, pz, _nn); _n.set(nn[0], nn[1], nn[2]);
+      const vp = _vp.crossVectors(_w.copy(w).applyQuaternion(q), _r).add(this.vel), vn = vp.dot(_n);
+      let N = wh.k * Math.min(d, P.maxStroke * 1.5) - wh.c * vn; if (d > P.maxStroke) N += 300000 * (d - P.maxStroke); N = Math.max(N, 0);
       this.compress[i] = Math.min(d, P.maxStroke);
-      _F.y += N; _F.x += -Math.tanh(vp.x / 0.4) * 0.9 * N * 0.6; _F.z += -Math.tanh(vp.z / 0.4) * 0.9 * N * 0.6;
+      vp.addScaledVector(_n, -vn);                                                   // tangential velocity of the foot
+      _F.addScaledVector(_n, N).addScaledVector(vp, -Math.tanh(vp.length() / 0.4) * 0.54 * N / (vp.length() || 1));
     }
     this.onGround = contacts > 0;
-    if (contacts > 0 && !this._wasGround) this.touchdown = Math.max(0, -this.vel.y);
+    if (contacts > 0 && !this._wasGround) this.touchdown = Math.max(0, -this.vs);
     this._wasGround = contacts > 0;
     if (worst > P.maxStroke + 0.2) { this._crash(hy > 0.6 ? 'Hard landing' : 'Crashed into the ground'); return; }
     if (low) {
       for (const hp of P.hard) {
-        _r.copy(hp).applyQuaternion(q); const px = this.pos.x + _r.x, py = this.pos.y + _r.y, pz = this.pos.z + _r.z, gh = this.world.height(px, pz);
-        if (py < gh - 0.05 || py < 0) { this._crash(gh < 0.5 ? 'Crashed into the sea' : 'Crashed'); return; }
+        _r.copy(hp).applyQuaternion(q); const px = this.pos.x + _r.x, py = this.pos.y + _r.y, pz = this.pos.z + _r.z, cn = this.world.centre;
+        const rw = _pw.set(px - cn[0], py - cn[1], pz - cn[2]).length(), gh = this.world.groundRs(px, py, pz);
+        if (rw < gh - 0.05) { this._crash(gh < this.world.R + 0.5 ? 'Crashed into the sea' : 'Crashed'); return; }
       }
-      for (const wh of P.wheels) { _r.copy(wh.p).applyQuaternion(q); if (this.pos.y + _r.y < -0.2 && this.world.height(this.pos.x + _r.x, this.pos.z + _r.z) < 0) { this._crash('Fell into the sea'); return; } }
+      for (const wh of P.wheels) { _r.copy(wh.p).applyQuaternion(q); const px = this.pos.x + _r.x, py = this.pos.y + _r.y, pz = this.pos.z + _r.z, cn = this.world.centre; if (_pw.set(px - cn[0], py - cn[1], pz - cn[2]).length() < this.world.R - 0.2 && this.world.groundRs(px, py, pz) < this.world.R) { this._crash('Fell into the sea'); return; } }
     }
-    const hit = this.world.collide ? this.world.collide(this.pos.x, this.pos.y - 1.4, this.pos.z, P.radius, this.pos.y + 1.4) : null;
+    const hit = this.world.collide ? this.world.collide(this.pos, 1.4, P.radius, 1.4) : null;
     if (hit) {
       if (hit.solid) { this._crash('Hit a building'); return; }
-      this.pos.x += hit.nx * hit.pen; this.pos.z += hit.nz * hit.pen;
-      const vin = -(this.vel.x * hit.nx + this.vel.z * hit.nz); if (vin > 0) { if (vin > 9) { this._crash('Hit a building'); return; } this.vel.x += hit.nx * vin; this.vel.z += hit.nz * vin; }
+      this.pos.x += hit.nx * hit.pen; this.pos.y += hit.ny * hit.pen; this.pos.z += hit.nz * hit.pen;
+      const vin = -(this.vel.x * hit.nx + this.vel.y * hit.ny + this.vel.z * hit.nz); if (vin > 0) { if (vin > 9) { this._crash('Hit a building'); return; } this.vel.x += hit.nx * vin; this.vel.y += hit.ny * vin; this.vel.z += hit.nz * vin; }
     }
     this.vel.addScaledVector(_F, dt / P.mass); this.pos.addScaledVector(this.vel, dt);
     _q.set(w.x * dt * 0.5, w.y * dt * 0.5, w.z * dt * 0.5, 1); q.multiply(_q).normalize();

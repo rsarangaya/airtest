@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { cloudTexture } from './textures.js';
+import * as W from './world.js';
+import { basisQuat, CENTRE } from './frame.js';
 
 export const SUN_DIR = new THREE.Vector3(-0.55, 0.62, 0.45).normalize();
 export const HAZE = new THREE.Color(0xa9c4dc);
@@ -18,7 +20,7 @@ export class Sky {
     scene.add(this.dome);
     // stars (fade in at night) and moon
     const N = 900, sp = new Float32Array(N * 3), sc = new Float32Array(N * 3);
-    for (let i = 0; i < N; i++) { const u = Math.random() * 2 - 1, a = Math.random() * 6.283, r = Math.sqrt(1 - u * u), k = 0.6 + Math.random() * 0.4; sp.set([Math.cos(a) * r * 55000, Math.abs(u) * 55000, Math.sin(a) * r * 55000], i * 3); sc.set([k, k, k * (0.9 + Math.random() * 0.1)], i * 3); }
+    for (let i = 0; i < N; i++) { const u = Math.random() * 2 - 1, a = Math.random() * 6.283, r = Math.sqrt(1 - u * u), k = 0.6 + Math.random() * 0.4; sp.set([Math.cos(a) * r * 55000, u * 55000, Math.sin(a) * r * 55000], i * 3); sc.set([k, k, k * (0.9 + Math.random() * 0.1)], i * 3); }
     const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(sp, 3)); sg.setAttribute('color', new THREE.BufferAttribute(sc, 3));
     this.stars = new THREE.Points(sg, new THREE.PointsMaterial({ size: 2.2, sizeAttenuation: false, vertexColors: true, transparent: true, opacity: 0, fog: false, depthWrite: false, toneMapped: false }));
     this.stars.frustumCulled = false; this.stars.renderOrder = -99; scene.add(this.stars);
@@ -38,7 +40,8 @@ export class Sky {
     }
     col.needsUpdate = true;
   }
-  update(camPos, t, camera) { this.dome.position.copy(camPos); this.stars.position.copy(camPos); this.moon.position.copy(camPos).addScaledVector(this.moonDir || SUN_DIR, 50000); this.moon.quaternion.copy(camera.quaternion); this.clouds.update(camPos, t, camera); }
+  /** The dome (and its sun glow) is built in the local east/up/south frame, so it is turned to match the ground under the camera. */
+  update(camPos, t, camera, up) { this.dome.position.copy(camPos); basisQuat(camPos, this.dome.quaternion); this.stars.position.copy(camPos); this.moon.position.copy(camPos).addScaledVector(this.moonDir || SUN_DIR, 50000); this.moon.quaternion.copy(camera.quaternion); this.clouds.update(camPos, t, camera, up); }
 }
 
 class Clouds {
@@ -64,18 +67,18 @@ class Clouds {
     this.order = this.base.map((_, i) => i); this.frame = 0; this.pos = this.base.map(() => new THREE.Vector3());
     this.coverage = 0.4; this.base.forEach((b, i) => { b.h = (i * 0.6180339) % 1; });
   }
-  update(cam, t, camera) {
-    const S = this.spread, wind = t * 6;
+  update(cam, t, camera, up) {
+    const S = this.spread, wind = t * 6, R = W.PLANET.R, r = cam.distanceTo(CENTRE), c = W.chartOf((cam.x - CENTRE.x) / r, (cam.y - CENTRE.y) / r, (cam.z - CENTRE.z) / r, _c), cx = c.x, cz = c.z;
     for (let i = 0; i < this.base.length; i++) {
       const b = this.base[i];
-      let dx = b.x + wind - cam.x, dz = b.z + wind * 0.3 - cam.z;
+      let dx = b.x + wind - cx, dz = b.z + wind * 0.3 - cz;
       dx = ((dx % S) + S * 1.5) % S - S / 2; dz = ((dz % S) + S * 1.5) % S - S / 2;
-      this.pos[i].set(cam.x + dx, b.y, cam.z + dz);
+      W.dirOfChart(cx + dx, cz + dz, _d); const k = R + b.y; this.pos[i].set(CENTRE.x + _d[0] * k, CENTRE.y + _d[1] * k, CENTRE.z + _d[2] * k);
     }
     if (this.frame++ % 4 === 0) this.order.sort((a, b) => this.pos[b].distanceToSquared(cam) - this.pos[a].distanceToSquared(cam)); // far -> near
     // spherical-ish billboards: all share the camera orientation but keep their roll fixed to the horizon
     const f = this.v.set(0, 0, -1).applyQuaternion(camera.quaternion);
-    this.m.lookAt(new THREE.Vector3(), f, new THREE.Vector3(0, 1, 0)); this.q.setFromRotationMatrix(this.m);
+    this.m.lookAt(_z, f, up); this.q.setFromRotationMatrix(this.m);
     for (let k = 0; k < this.order.length; k++) {
       const b = this.base[this.order[k]];
       const on = b.h < this.coverage ? 1 : 0; this.sc.set(b.s * on, b.s * 0.55 * on, 1);
@@ -85,3 +88,4 @@ class Clouds {
     this.mesh.instanceMatrix.needsUpdate = true;
   }
 }
+const _c = { x: 0, z: 0 }, _d = [0, 0, 0], _z = new THREE.Vector3();

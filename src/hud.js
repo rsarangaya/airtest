@@ -48,7 +48,7 @@ export class Hud {
     if (this.acc < 0.06) return; this.acc = 0;
     const e = this.el;
     e.speed.textContent = Math.round(f.airspeed * KT);
-    if (f.pos.y > 20000) { e.alt.textContent = (f.pos.y / 1000).toFixed(1); e.altu.textContent = 'km'; } else { e.alt.textContent = Math.round(f.pos.y * FT); e.altu.textContent = 'ft'; }
+    if (f.alt > 20000) { e.alt.textContent = (f.alt / 1000).toFixed(1); e.altu.textContent = 'km'; } else { e.alt.textContent = Math.round(f.alt * FT); e.altu.textContent = 'ft'; }
     e.vs.textContent = Math.round(f.vs * FT * 60 / 10) * 10;
     e.hdg.textContent = String(Math.round(deg(f.heading))).padStart(3, '0');
     e.thr.style.height = Math.round(f.throttle * 100) + '%';
@@ -58,7 +58,7 @@ export class Hud {
     e.stall.style.opacity = f.stallWarn && !f.crashed ? 1 : 0;
     e.gear.textContent = f.onGround ? 'ON GROUND' : 'AIRBORNE';
     if (ctx.dest) {
-      const dx = ctx.dest.x - f.pos.x, dz = ctx.dest.z - f.pos.z, dist = Math.hypot(dx, dz);
+      const dx = ctx.dest.x - ctx.pos.x, dz = ctx.dest.z - ctx.pos.z, dist = Math.hypot(dx, dz);
       const brg = deg(Math.atan2(dx, -dz));
       e.nav.innerHTML = `<b>${ctx.dest.name}</b><span>${(dist / 1000).toFixed(1)} km · BRG ${String(Math.round(brg)).padStart(3, '0')}° · ETE ${Math.max(0, Math.round(dist / Math.max(f.groundSpeed, 20) / 6) / 10).toFixed(1)} min</span>`;
     }

@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import * as W from './world.js';
+import { placeAt } from './frame.js';
 import { runwayTexture, concreteTexture, corrugatedTexture, signTexture } from './textures.js';
 
-const M = {};
+const M = {}, _l = new THREE.Vector3(), _n = new THREE.Vector3();
 function mats() {
   if (M.ready) return M;
   const corr = corrugatedTexture('#c4ccd4'); corr.repeat.set(0.5, 0.5);
@@ -32,44 +33,42 @@ const cyl = (r1, r2, h, mat, x, y, z, parent, seg = 12) => {
 export class Airfields {
   constructor(scene) {
     this.scene = scene;
-    this.obstacles = []; // oriented boxes {cx,cz,c,s,hx,hz,maxY}
+    this.obstacles = [];
     this.updaters = [];
-    this.fields = {};
+    this.fields = {}; this.list = [];
     for (const a of W.AIRFIELDS) this.fields[a.id] = this.buildField(a);
   }
 
-  addObstacle(group, lx, lz, hx, hz, maxY = 50, minY) {
-    const v = new THREE.Vector3(lx, 0, lz).applyMatrix4(group.matrixWorld);
-    const ry = group.rotation.y, c = Math.cos(ry), s = Math.sin(ry);
-    this.obstacles.push({ cx: v.x, cz: v.z, c, s, hx, hz, maxY: group.position.y + maxY, minY: minY === undefined ? undefined : group.position.y + minY });
-  }
+  /** Obstacles live in their field's local frame (axis-aligned there): {lx,lz,hx,hz,maxY,minY}. */
+  addObstacle(group, lx, lz, hx, hz, maxY = 50, minY) { group.userData.field.obs.push({ lx, lz, hx, hz, maxY, minY }); }
 
-  /** Circle (x,z,r) vs oriented boxes -> push-out info or null. */
-  collide(x, yBottom, z, r, yTop) {
-    for (const o of this.obstacles) {
-      if (yBottom > o.maxY) continue;
-      if (o.minY !== undefined && (yTop === undefined || yTop < o.minY)) continue; // roof: only things up at roof height hit it
-      const dx = x - o.cx, dz = z - o.cz;
-      const lx = dx * o.c - dz * o.s, lz = dx * o.s + dz * o.c;      // world -> box local
-      const qx = Math.max(-o.hx, Math.min(o.hx, lx)), qz = Math.max(-o.hz, Math.min(o.hz, lz));
-      let ex = lx - qx, ez = lz - qz, d = Math.hypot(ex, ez);
-      if (d >= r) continue;
-      if (o.minY !== undefined) return { nx: 0, nz: 0, pen: 0, solid: true };
-      let nx, nz, pen;
-      if (d < 1e-5) { // centre inside the box: leave through the nearest face
-        const px = o.hx - Math.abs(lx), pz = o.hz - Math.abs(lz);
-        if (px < pz) { nx = Math.sign(lx) || 1; nz = 0; pen = px + r; } else { nx = 0; nz = Math.sign(lz) || 1; pen = pz + r; }
-      } else { nx = ex / d; nz = ez / d; pen = r - d; }
-      return { nx: nx * o.c + nz * o.s, nz: -nx * o.s + nz * o.c, pen };
+  /** Vertical cylinder at world point p (from p.y - below to p.y + above) vs the obstacles -> push-out info (world axes) or null. */
+  collide(p, below, r, above) {
+    for (const f of this.list) {
+      if (f.centre.distanceToSquared(p) > f.reach2) continue;
+      _l.copy(p).applyMatrix4(f.inv);
+      for (const o of f.obs) {
+        if (_l.y - below > o.maxY) continue;
+        if (o.minY !== undefined && (above === undefined || _l.y + above < o.minY)) continue;   // roof: only things up at roof height hit it
+        const dx = _l.x - o.lx, dz = _l.z - o.lz, qx = Math.max(-o.hx, Math.min(o.hx, dx)), qz = Math.max(-o.hz, Math.min(o.hz, dz));
+        const ex = dx - qx, ez = dz - qz, d = Math.hypot(ex, ez);
+        if (d >= r) continue;
+        if (o.minY !== undefined) return { nx: 0, ny: 0, nz: 0, pen: 0, solid: true };
+        let nx, nz, pen;
+        if (d < 1e-5) { const px = o.hx - Math.abs(dx), pz = o.hz - Math.abs(dz); if (px < pz) { nx = Math.sign(dx) || 1; nz = 0; pen = px + r; } else { nx = 0; nz = Math.sign(dz) || 1; pen = pz + r; } }
+        else { nx = ex / d; nz = ez / d; pen = r - d; }
+        _n.set(nx, 0, nz).applyQuaternion(f.group.quaternion);
+        return { nx: _n.x, ny: _n.y, nz: _n.z, pen };
+      }
     }
     return null;
   }
 
   buildField(a) {
     const m = mats();
-    const g = new THREE.Group(); g.position.set(a.x, a.alt, a.z); g.rotation.y = -a.heading; g.updateMatrixWorld(true);
-    this.scene.add(g);
-    const f = { a, group: g };
+    const g = new THREE.Group(); placeAt(g, a.x, a.z, a.alt, -a.heading); this.scene.add(g);
+    const f = { a, group: g, obs: [], centre: g.position, inv: g.matrixWorld.clone().invert(), reach2: Math.pow(a.len / 2 + 700, 2) }; g.userData.field = f;
+    this.list.push(f);
     // runway
     const labelB = a.id === 'A' ? '36' : '06', labelT = a.id === 'A' ? '18' : '24';
     const rwMat = new THREE.MeshStandardMaterial({ map: runwayTexture(a.len, a.wid, labelT, labelB), roughness: 0.92, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
