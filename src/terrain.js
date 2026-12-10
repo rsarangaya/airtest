@@ -5,7 +5,7 @@ import { PLANET, PATCH_N, MAX_LEVEL, patchArc, cubeDir, patchData } from './worl
 import { detailTexture, waterNormal } from './textures.js';
 
 const N = PATCH_N, V = (N + 1) * (N + 1), CENTRE = new THREE.Vector3(...PLANET.centre);
-const K = 1.0;                                           // a patch splits when the camera is closer than K x its size (lean: ~150 patches on screen)
+const K = 1.3;                                           // a patch splits when the camera is closer than K x its size (lean: ~150 patches on screen)
 
 function indices(flip) {
   const idx = [];
@@ -79,7 +79,8 @@ export class Terrain {
       const ang = Math.acos(Math.max(-1, Math.min(1, cdir.dot(n.dir)))), r = n.size * 0.75 / PLANET.R;
       if (ang - r > horizon) return;                                         // below the horizon
       const dist = Math.max(0, n.centre.distanceTo(cam) - n.size * 0.6);
-      if (n.level < MAX_LEVEL && dist < n.size * K) {
+      n.split = n.level < MAX_LEVEL && dist < n.size * K * (n.split ? 1.3 : 1);   // hysteresis: once split, stay split a bit longer (no flicker at the boundary)
+      if (n.split) {
         const kids = this._kids(n);
         if (kids.every((k) => k.chunk)) { for (const k of kids) visit(k); return; }
         for (const k of kids) { if (!k.chunk) { this._request(k, dist); pending++; } }   // keep drawing the coarser parent meanwhile
