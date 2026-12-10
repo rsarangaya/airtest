@@ -79,6 +79,7 @@ export class Terrain {
       const ang = Math.acos(Math.max(-1, Math.min(1, cdir.dot(n.dir)))), r = n.size * 0.75 / PLANET.R;
       if (ang - r > horizon) return;                                         // below the horizon
       const dist = Math.max(0, n.centre.distanceTo(cam) - n.size * 0.6);
+      n.used = this.frame;                                                   // visited = in use (ancestors of drawn patches must not be trimmed)
       n.split = n.level < MAX_LEVEL && dist < n.size * K * (n.split ? 1.3 : 1);   // hysteresis: once split, stay split a bit longer (no flicker at the boundary)
       if (n.split) {
         const kids = this._kids(n);
@@ -94,7 +95,7 @@ export class Terrain {
     if (this.frame % 120 === 0) this._trim();
   }
   _trim() {                                                                 // forget patches that have not been drawn for a while
-    const old = [...this.nodes.values()].filter((n) => n.chunk && n.level > 2 && this.frame - n.used > 600);
+    const old = [...this.nodes.values()].filter((n) => n.chunk && n.level > 4 && this.frame - n.used > 600);
     if (this.nodes.size < 700) return;
     for (const n of old) { this.group.remove(n.chunk.mesh); n.chunk.geo.dispose(); if (n.chunk.water) { this.group.remove(n.chunk.water); n.chunk.water.geometry.dispose(); } n.chunk = null; }
   }
