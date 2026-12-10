@@ -5,7 +5,7 @@ import { PLANET, PATCH_N, MAX_LEVEL, patchArc, cubeDir, patchData } from './worl
 import { detailTexture, waterNormal } from './textures.js';
 
 const N = PATCH_N, V = (N + 1) * (N + 1), CENTRE = new THREE.Vector3(...PLANET.centre);
-const K = 2.8;                                           // a patch splits when the camera is closer than K x its size
+const K = 1.0;                                           // a patch splits when the camera is closer than K x its size (lean: ~150 patches on screen)
 
 function indices(flip) {
   const idx = [];
